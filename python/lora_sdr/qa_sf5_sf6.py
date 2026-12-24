@@ -81,7 +81,8 @@ class qa_sf5_sf6(LoraTestCase):
         """Down to frames that end in the first block."""
         for sf in (5, 6):
             for pay_len, impl_head, has_crc in ((1, True, False), (1, False, False), (2, True, False), (3, True, False),
-                                                (2, False, True), (255, False, True), (255, True, True)):
+                                                (1, True, True), (1, False, True), (2, False, True),
+                                                (255, False, True), (255, True, True)):
                 with self.subTest(sf=sf, pay_len=pay_len, impl_head=impl_head, has_crc=has_crc):
                     self._loopback(sf=sf, cr=1, impl_head=impl_head, has_crc=has_crc, pay_len=pay_len)
 

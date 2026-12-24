@@ -9,6 +9,7 @@
     - Verified in both directions with an SX1262, an LR1110 and an LR2021
 - Fix sync words with a symbol value of 2^SF or more at SF5 and SF6, such as 0x34 at SF5
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
+- Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ holding back a frame until more input arrives when two frames reach it in one call
 - Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5
 - Fix _header\_decoder_ returning too many items when an implicit header frame arrives in several pieces

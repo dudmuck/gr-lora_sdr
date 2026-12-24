@@ -45,3 +45,4 @@ add_custom_target(
 set(GR_TEST_PYTHON_DIRS ${CMAKE_BINARY_DIR}/test_modules)
 GR_ADD_TEST(qa_long_interleaving ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_long_interleaving.py)
 GR_ADD_TEST(qa_sf5_sf6 ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_sf5_sf6.py)
+GR_ADD_TEST(qa_crc ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_crc.py)
