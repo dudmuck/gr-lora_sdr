@@ -558,6 +558,7 @@ namespace gr
                     m_state = SYNC;
                     symbol_cnt = 0;
                     cfo_frac_sto_frac_est = false;
+                    up_val = 0;
                     k_hat = most_frequent(&preamb_up_vals[0], preamb_up_vals.size());
                     memcpy(&net_id_samp[0], &in[int(0.75 * m_samples_per_symbol - k_hat * m_os_factor)], sizeof(gr_complex) * 0.25 * m_samples_per_symbol);
 
@@ -594,6 +595,8 @@ namespace gr
                 {
                     if (bin_idx == 0 || bin_idx == 1 || (uint32_t)bin_idx == m_number_of_bins - 1)
                     { // look for additional upchirps. Won't work if network identifier 1 equals 2^sf-1, 0 or 1!
+                        if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
+                            up_val = bin_idx > 1 ? -1 : bin_idx;
                         memcpy(&net_id_samp[0], &in[(int)0.75 * m_samples_per_symbol], sizeof(gr_complex) * 0.25 * m_samples_per_symbol);
                         if (additional_upchirps >= 3)
                         {
@@ -639,14 +642,11 @@ namespace gr
                 case QUARTER_DOWN:
                 {
                     memcpy(&additional_symbol_samp[m_samples_per_symbol], &in[0], sizeof(gr_complex) * m_samples_per_symbol);
-                    if ((uint32_t)down_val < m_number_of_bins / 2)
-                    {
-                        m_cfo_int = floor(down_val / 2);
-                    }
-                    else
-                    {
-                        m_cfo_int = floor(double(down_val - (int)m_number_of_bins) / 2);
-                    }
+                    // The CFO moves upchirps and downchirps in the same direction, the STO in opposite ones.
+                    const int down = (uint32_t)down_val < m_number_of_bins / 2 ? down_val : down_val - (int)m_number_of_bins;
+                    // The clock offset changes the STO in the 4 symbols between the two values.
+                    const float sto_drift = 4 * (down / 2.0f + m_cfo_frac) * m_bw / m_center_freq;
+                    m_cfo_int = my_roundf((down + up_val + sto_drift) / 2);
 
                     // correct STOint and CFOint in the preamble upchirps
                     std::rotate(preamble_upchirps.begin(), preamble_upchirps.begin() + mod(m_cfo_int, m_number_of_bins), preamble_upchirps.end());

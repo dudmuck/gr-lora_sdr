@@ -105,6 +105,7 @@ namespace gr
 
       std::vector<gr_complex> symb_corr; ///< symbol with CFO frac corrected
       int down_val;                      ///< value of the preamble downchirps
+      int up_val;                        ///< value of a preamble upchirp once synchronized: 0, or 1 or -1 if the coarse STO is one off
       int net_id_off;                    ///< offset of the network identifier
 
       bool m_should_log;   ///< indicate that the sync values should be logged
