@@ -46,7 +46,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Low datarate optimisation mode 
 	- Utilisation of soft-decision decoding for improved performances
 
-\* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56` (untested with a real SX127x). Verified by receiving from an LR1110 and an LR2021, with coding rates 1 to 7, both header modes, payloads of 13 to 255 bytes, low datarate optimisation, and their SX127x compatible mode at SF6. Transmitting to a transceiver at SF5 and SF6 is not tested yet.
+\* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56` (untested with a real SX127x). Verified in both directions with an LR2021, and receiving from an LR1110, with coding rates 1 to 7, both header modes, payloads up to 255 bytes, low datarate optimisation, and their SX127x compatible mode at SF6. Not tested with an SX126x.
 
 The two sync word symbols wrap at 2^SF, so below SF7 different sync words can look the same (0x12 and 0x56 at SF5), and those with both symbols 0 can't be received (0x44 at SF5).
 
