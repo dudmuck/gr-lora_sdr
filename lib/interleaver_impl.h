@@ -22,6 +22,7 @@ namespace gr {
         tag_t m_framelen_tag;
         bool m_has_config_tag; ///<indicate that a configuration tag was received
         bool m_impl_head; ///< implicit header mode (only matters with long interleaving)
+        bool m_legacy_sf56; ///< SX127x frame format at SF5 and SF6
         int m_ninput_required; ///< number of input items to wait for
 
         /// Output the frame tags, at the first symbol of a frame.
@@ -33,7 +34,7 @@ namespace gr {
 
 
      public:
-      interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro_mode, int bw, bool impl_head);
+      interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro_mode, int bw, bool impl_head, bool legacy_sf56);
       ~interleaver_impl();
 
       void set_cr(uint8_t cr);

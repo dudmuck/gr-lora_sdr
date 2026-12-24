@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(interleaver.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(0203ddb20702e9aeb381bc58d7a584c1) */
+/* BINDTOOL_HEADER_FILE_HASH(a6c4b9a86057924893f4004ccf1d22a9) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -38,6 +38,7 @@ void bind_interleaver(py::module &m) {
 
       .def(py::init(&interleaver::make), py::arg("cr"), py::arg("sf"),
            py::arg("ldro"), py::arg("bw"), py::arg("impl_head") = false,
+           py::arg("legacy_sf56") = false,
            D(interleaver, make))
 
       .def("set_cr", &interleaver::set_cr, py::arg("cr"),

@@ -13,9 +13,10 @@ namespace gr {
      private:      
       uint8_t m_sf;     ///< Transmission Spreading factor
       uint8_t m_cr;     ///< Transmission Coding rate
+      uint8_t m_first_codewords; ///< Codewords in the first block
       uint8_t sf_app;   ///< Spreading factor to use to deinterleave
       uint8_t cw_len;   ///< Length of a codeword
-      bool m_is_header;    ///< Indicate that we need to deinterleave the first block with the default header parameters (cr=4/8, reduced rate)
+      bool m_is_header;    ///< Indicate that we need to deinterleave the first block with the default header parameters (cr=4/8, reduced rate unless SF5/SF6)
       bool m_soft_decoding;   ///< Hard/Soft decoding
       bool m_ldro; ///< use low datarate optimization mode
       bool m_li_block = false;        ///< Receiving a long interleaving block

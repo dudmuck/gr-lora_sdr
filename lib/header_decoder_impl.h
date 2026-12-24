@@ -19,6 +19,7 @@ namespace gr {
         bool m_has_crc;///< Specify the usage of a payload CRC
         uint8_t m_cr;///< Coding rate
         uint8_t m_sf = 0; ///< Spreading factor of the frame
+        uint8_t m_first_codewords = 0; ///< Codewords in the first block
         uint32_t m_li_head_bytes = 0; ///< Payload bytes in the explicit header block of a long interleaving frame
         uint8_t m_ldro_mode; ///< use low datarate optimisation 
 

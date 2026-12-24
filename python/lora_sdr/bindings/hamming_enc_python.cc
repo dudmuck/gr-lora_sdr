@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(hamming_enc.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(ae8d6f9218142be4ffd443dd215fe654) */
+/* BINDTOOL_HEADER_FILE_HASH(744068b50c9fb2508ee0cca8857fc71c) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -37,7 +37,8 @@ void bind_hamming_enc(py::module &m) {
              std::shared_ptr<hamming_enc>>(m, "hamming_enc", D(hamming_enc))
 
       .def(py::init(&hamming_enc::make), py::arg("cr"), py::arg("sf"),
-           py::arg("impl_head") = false, D(hamming_enc, make))
+           py::arg("impl_head") = false, py::arg("legacy_sf56") = false,
+           D(hamming_enc, make))
 
       .def("set_cr", &hamming_enc::set_cr, py::arg("cr"),
            D(hamming_enc, set_cr))

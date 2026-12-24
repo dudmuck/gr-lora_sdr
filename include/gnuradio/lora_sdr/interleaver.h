@@ -53,8 +53,12 @@ namespace gr {
        * \param cr coding rate, 5 to 7 for long interleaving (4/5, 4/6 and 4/8), see li_layout
        * \param impl_head implicit header mode. Only used with long interleaving, where a frame
        *        without explicit header is a single block.
+       * \param legacy_sf56 use the SX127x frame format at SF5 and SF6: no fine-synchronisation
+       *        symbols, and a first block at reduced rate. SX127x only have SF6, with implicit
+       *        header and without long interleaving. The default is the format of SX126x, SX128x,
+       *        LR11xx and LR20xx. No effect from SF7 on.
        */
-      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head = false);
+      static sptr make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head = false, bool legacy_sf56 = false);
     };
 
   } // namespace lora_sdr

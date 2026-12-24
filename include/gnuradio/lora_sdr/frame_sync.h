@@ -46,10 +46,12 @@ namespace gr {
        * class. lora_sdr::frame_sync::make is the public interface for
        * creating new instances.
        *
-       * \param fine_sync skip the two fine-synchronisation symbols that
-       *        SX128x transceivers send after the SFD at SF5 and SF6.
+       * \param legacy_sf56 use the SX127x frame format at SF5 and SF6: no fine-synchronisation
+       *        symbols, and a first block at reduced rate. SX127x only have SF6, with implicit
+       *        header and without long interleaving. The default is the format of SX126x, SX128x,
+       *        LR11xx and LR20xx. No effect from SF7 on.
        */
-      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool fine_sync = false);
+      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false);
     };
 
   } // namespace lora_sdr

@@ -10,14 +10,14 @@ namespace gr
     {
 
         modulate::sptr
-        modulate::make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool fine_sync)
+        modulate::make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56)
         {
-            return gnuradio::get_initial_sptr(new modulate_impl(sf, samp_rate, bw, sync_words, frame_zero_padd, preamble_len, fine_sync));
+            return gnuradio::get_initial_sptr(new modulate_impl(sf, samp_rate, bw, sync_words, frame_zero_padd, preamble_len, legacy_sf56));
         }
         /*
      * The private constructor
      */
-        modulate_impl::modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool fine_sync)
+        modulate_impl::modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56)
             : gr::block("modulate",
                         gr::io_signature::make(1, 1, sizeof(uint32_t)),
                         gr::io_signature::make(1, 1, sizeof(gr_complex)))
@@ -25,7 +25,8 @@ namespace gr
             m_sf = sf;
             m_samp_rate = samp_rate;
             m_bw = bw;
-            m_sync_words = sync_words;
+            m_sync_word_param = sync_words;
+            m_sync_words = sync_word_symbols(m_sync_word_param, m_sf);
 
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_os_factor = m_samp_rate / m_bw;
@@ -41,19 +42,13 @@ namespace gr
 
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf,m_os_factor);
 
-            //Convert given sync word into the two modulated values in preamble
-            if(m_sync_words.size()==1){
-                uint16_t tmp = m_sync_words[0];
-                m_sync_words.resize(2,0);
-                m_sync_words[0] = ((tmp&0xF0)>>4)<<3;
-                m_sync_words[1] = (tmp&0x0F)<<3;
-            }
             if (preamble_len<5)
             {
                std::cerr<<RED<<" Preamble length should be greater than 5!"<<RESET<<std::endl;
             }
             m_preamb_len = preamble_len;
-            m_fine_sync = fine_sync;
+            m_legacy_sf56 = legacy_sf56;
+            m_fine_sync_symbols = fine_sync_symbols(m_sf, m_legacy_sf56);
             samp_cnt = -1;
             preamb_samp_cnt = 0;
             frame_cnt = 0;
@@ -88,6 +83,8 @@ namespace gr
                 m_samp_rate = 4 * m_bw;
                 std::cout<<"New samp rate Modulate "<< static_cast<int>(m_bw) <<std::endl;
             }
+            m_sync_words = sync_word_symbols(m_sync_word_param, m_sf);
+            m_fine_sync_symbols = fine_sync_symbols(m_sf, m_legacy_sf56);
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_os_factor = m_samp_rate / m_bw;
             m_samples_per_symbol = (uint32_t)(m_number_of_bins*m_os_factor);
@@ -146,7 +143,7 @@ namespace gr
 
                         m_framelen_tag.offset = nitems_written(0);
 
-                        m_framelen_tag.value = pmt::from_long(int((m_frame_len + m_preamb_len + 4.25 + fine_sync_symbols()) * m_samples_per_symbol + m_inter_frame_padding ));
+                        m_framelen_tag.value = pmt::from_long(int((m_frame_len + m_preamb_len + 4.25 + m_fine_sync_symbols) * m_samples_per_symbol + m_inter_frame_padding ));
 
                         add_item_tag(0, m_framelen_tag);                
 
@@ -163,7 +160,7 @@ namespace gr
                 
                 for (int i = 0; i < noutput_items / m_samples_per_symbol; i++)
                 {
-                    if (preamb_samp_cnt < (m_preamb_len + 5 + fine_sync_symbols())*m_samples_per_symbol) //should output preamble part
+                    if (preamb_samp_cnt < (m_preamb_len + 5 + m_fine_sync_symbols)*m_samples_per_symbol) //should output preamble part
                     {
                         if (preamb_samp_cnt < (m_preamb_len*m_samples_per_symbol))
                         { //upchirps
@@ -180,14 +177,14 @@ namespace gr
                             memcpy(&out[output_offset], &m_downchirp[0], m_samples_per_symbol / 4 * sizeof(gr_complex));
                             //correct offset dur to quarter of downchirp
                             output_offset -= 3 * m_samples_per_symbol / 4;
-                            if (!fine_sync_symbols())
+                            if (!m_fine_sync_symbols)
                                 samp_cnt = 0;
                             
                         }
-                        else // fine-synchronisation symbols (SF5/SF6, SX128x)
+                        else // fine-synchronisation symbols (SF5/SF6)
                         {
                             build_upchirp(&out[output_offset], 1, m_sf, m_os_factor);
-                            if (preamb_samp_cnt == (m_preamb_len + 4 + fine_sync_symbols())*m_samples_per_symbol)
+                            if (preamb_samp_cnt == (m_preamb_len + 4 + m_fine_sync_symbols)*m_samples_per_symbol)
                                 samp_cnt = 0;
                         }
                         output_offset += m_samples_per_symbol;

@@ -45,11 +45,12 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Verification of explicit header checksum
 	- Low datarate optimisation mode 
 	- Utilisation of soft-decision decoding for improved performances
-	- SF5/SF6 fine-synchronisation symbols (two up-chirps after the SFD, verified with SX1280)
 
-\* Spreading factors 5 and 6 are not compatible with SX126x (`fine_sync` is untested with SX126x).
+\* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56` (untested with a real SX127x). Verified by receiving from an LR1110 and an LR2021, with coding rates 1 to 7, both header modes, payloads of 13 to 255 bytes, low datarate optimisation, and their SX127x compatible mode at SF6. Transmitting to a transceiver at SF5 and SF6 is not tested yet.
 
-\** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. With an explicit header, long interleaving needs SF7 to SF12. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified with:
+The two sync word symbols wrap at 2^SF, so below SF7 different sync words can look the same (0x12 and 0x56 at SF5), and those with both symbols 0 can't be received (0x44 at SF5).
+
+\** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified with:
 - LR1110 and LR2021, in both directions: explicit header with 4/5LI (SF7, SF10), 4/6LI (SF7, SF8, SF11) and 4/8LI (SF7, SF9, SF12), implicit header with 4/5LI (SF9), 4/6LI (SF12) and 4/8LI (SF7); payloads of 3 to 253 bytes, low datarate optimisation at SF12.
 - SX1262: transmitting to it with the same settings; receiving from it with an explicit header at the same settings except SF8, and with an implicit header at SF7, payloads of 13 and 100 bytes.
 - SX1280 (ExpressLRS 2.4 GHz, 812.5 kHz, implicit header, no CRC), receiving only: 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads.
@@ -193,7 +194,7 @@ Thanks to Ryan Volz this OOT module can also directly be installed as a Conda pa
 		[grc]
 		local_blocks_path=path_to_the_downloaded_folder/gr-lora_sdr/grc
 ## Changelog
-- Add long interleaving (coding rates 5-7: 4/5LI, 4/6LI and 4/8LI) and SF5/SF6 fine-synchronisation symbols
+- Add long interleaving (coding rates 5-7: 4/5LI, 4/6LI and 4/8LI) and the SF5/SF6 frame format of SX126x, SX128x, LR11xx and LR20xx
 - Add option to ignore sync words checks and print the received values
 - Add optional print of received payload as hex values
 - Added tagged stream input support (for frame definition of frame length)

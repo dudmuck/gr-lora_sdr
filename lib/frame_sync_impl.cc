@@ -14,26 +14,27 @@ namespace gr
     {
 
         frame_sync::sptr
-        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool fine_sync)
+        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56)
         {
-            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, fine_sync));
+            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56));
         }
 
         /*
          * The private constructor
          */
-        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool fine_sync)
+        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56)
             : gr::block("frame_sync",
                         gr::io_signature::make(1, 1, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
         {
             m_state = DETECT;
-            m_fine_sync = fine_sync;
+            m_legacy_sf56 = legacy_sf56;
             m_center_freq = center_freq;
             m_bw = bandwidth;
             m_sf = sf;
 
-            m_sync_words = sync_word;
+            m_sync_word_param = sync_word;
+            set_sync_words();
             m_os_factor = os_factor;
             if (preamble_len < 5)
             {
@@ -49,15 +50,6 @@ namespace gr
             m_sto_frac = 0.0;
 
             m_impl_head = impl_head;
-
-            // Convert given sync word into the two modulated values in preamble
-            if (m_sync_words.size() == 1)
-            {
-                uint16_t tmp = m_sync_words[0];
-                m_sync_words.resize(2, 0);
-                m_sync_words[0] = ((tmp & 0xF0) >> 4) << 3;
-                m_sync_words[1] = (tmp & 0x0F) << 3;
-            }
 
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_samples_per_symbol = m_number_of_bins * m_os_factor;
@@ -429,7 +421,7 @@ namespace gr
                 if (cr_is_li(m_cr))
                     m_symb_numb = 8 + li_layout(li_codeword_count(m_sf, m_impl_head, m_pay_len, m_has_crc), m_cr, m_sf, m_ldro, m_impl_head).n_symb;
                 else
-                    m_symb_numb = 8 + ceil((double)(2 * m_pay_len - m_sf + 2 + !m_impl_head * 5 + m_has_crc * 4) / (m_sf - 2 * m_ldro)) * (4 + m_cr);
+                    m_symb_numb = frame_symbols(2 * m_pay_len + !m_impl_head * 5 + m_has_crc * 4, m_cr, m_sf, m_ldro, m_legacy_sf56);
                 m_received_head = true;
                 frame_info = pmt::dict_add(frame_info, pmt::intern("is_header"), pmt::from_bool(false));
                 frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
@@ -446,9 +438,25 @@ namespace gr
             return ldro_mode == AUTO ? (float)(1u << m_sf) * 1e3 / m_bw > LDRO_MAX_DURATION_MS : ldro_mode;
         }
 
+        void frame_sync_impl::set_sync_words()
+        {
+            m_sync_words = sync_word_symbols(m_sync_word_param, m_sf);
+            // Zero stands for any value, but not a symbol that is only zero because it wraps at 2^sf
+            const std::vector<uint16_t> unwrapped = sync_word_symbols(m_sync_word_param, MAX_SF);
+            for (int i = 0; i < 2; i++)
+                m_check_sync_words[i] = unwrapped[i] != 0;
+        }
+
+        int frame_sync_impl::symbol_distance(int from, int to) const
+        {
+            const int half = m_number_of_bins / 2;
+            return mod(to - from + half, m_number_of_bins) - half;
+        }
+
         void frame_sync_impl::set_sf(int sf)
         {
             m_sf = sf;
+            set_sync_words();
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_samples_per_symbol = m_number_of_bins * m_os_factor;
             additional_symbol_samp.resize(2 * m_samples_per_symbol);
@@ -745,23 +753,23 @@ namespace gr
                         m_sto_frac = 0;
                         items_to_consume = 0;
                     }
-                    else if (m_sync_words[0] == 0) { // match netid1 only if requested
+                    else if (!m_check_sync_words[0]) { // match netid1 only if requested
                         items_to_consume = 0;
                         m_state = SFO_COMPENSATION;
                         frame_cnt++;
                         std::cout << "netid1 is " << netid1 << ", netid2 is " << netid2 <<
                             ", check skipped" << std::endl;
                     }
-                    else if (abs(netid1 - (int32_t)m_sync_words[0]) > 2) // wrong id 1, (we allow an offset of 2)
+                    else if (abs(symbol_distance(m_sync_words[0], netid1)) > 2) // wrong id 1, (we allow an offset of 2)
                     {
 
                         // check if we are in fact checking the second net ID and that the first one was considered as a preamble upchirp
-                        if (abs(netid1 - (int32_t)m_sync_words[1]) <= 2)
+                        if (abs(symbol_distance(m_sync_words[1], netid1)) <= 2)
                         {
-                            net_id_off = netid1 - (int32_t)m_sync_words[1];
+                            net_id_off = symbol_distance(m_sync_words[1], netid1);
                             for (int i = m_preamb_len - 2; i < (m_n_up_req + additional_upchirps); i++)
                             {
-                                if (get_symbol_val(&corr_preamb[i * m_number_of_bins], &m_downchirp[0]) + net_id_off == m_sync_words[0]) // found the first netID
+                                if (mod(get_symbol_val(&corr_preamb[i * m_number_of_bins], &m_downchirp[0]) + net_id_off, m_number_of_bins) == m_sync_words[0]) // found the first netID
                                 {
                                     one_symbol_off = 1;
                                     if (net_id_off != 0 && abs(net_id_off) > 1)
@@ -772,7 +780,7 @@ namespace gr
                                     // the first symbol was mistaken for the end of the downchirp. we should correct and output it.
 
                                     int start_off = (int)m_os_factor / 2 - my_roundf(m_sto_frac * m_os_factor) + m_os_factor * (0.25 * m_number_of_bins + m_cfo_int);
-                                    if (m_fine_sync && m_sf < 7)
+                                    if (fine_sync_symbols(m_sf, m_legacy_sf56))
                                     {
                                         items_to_output = 0;  // that symbol is the first fine-synchronisation symbol
                                     }
@@ -812,8 +820,8 @@ namespace gr
                     }
                     else // net ID 1 valid
                     {
-                        net_id_off = netid1 - (int32_t)m_sync_words[0];
-                        if (m_sync_words[1] != 0 && // match netid2 only if requested
+                        net_id_off = symbol_distance(m_sync_words[0], netid1);
+                        if (m_check_sync_words[1] && // match netid2 only if requested
                             mod(netid2 - net_id_off, m_number_of_bins) != (int32_t)m_sync_words[1]) // wrong id 2
                         {
                             m_state = DETECT;
@@ -832,7 +840,7 @@ namespace gr
                             items_to_consume = -m_os_factor * net_id_off;
                             m_state = SFO_COMPENSATION;
                             frame_cnt++;
-                            if (m_sync_words[1] == 0)
+                            if (!m_check_sync_words[1])
                                 std::cout << "netid2 is " << netid2 << std::endl;
                         }
                     }
@@ -847,6 +855,7 @@ namespace gr
                         frame_info = pmt::dict_add(frame_info, pmt::intern("cfo_int"), pmt::mp((long)m_cfo_int));
                         frame_info = pmt::dict_add(frame_info, pmt::intern("cfo_frac"), pmt::mp((float)m_cfo_frac));
                         frame_info = pmt::dict_add(frame_info, pmt::intern("sf"), pmt::mp((long)m_sf));
+                        frame_info = pmt::dict_add(frame_info, pmt::intern("legacy_sf56"), pmt::from_bool(m_legacy_sf56));
 
                         m_li_frame = cr_is_li(m_li_cr);
                         if (m_li_frame)
@@ -865,16 +874,14 @@ namespace gr
 
                         m_received_head = m_li_frame;  // these frames don't wait for the header decoder
                         items_to_consume += m_samples_per_symbol / 4 + m_os_factor * m_cfo_int;
-                        if (m_fine_sync && m_sf < 7)
-                        {
-                            // SX128x send two fine-synchronisation symbols after the SFD at SF5/6.
-                            m_fine_sync_left = 2 - one_symbol_off;
-                            symbol_cnt = 0;
-                        }
-                        else
-                        {
-                            m_fine_sync_left = 0;
-                            symbol_cnt = one_symbol_off;
+                        m_fine_sync_left = fine_sync_symbols(m_sf, m_legacy_sf56);
+                        symbol_cnt = 0;
+                        if (one_symbol_off)
+                        { // the first symbol after the SFD is already used
+                            if (m_fine_sync_left)
+                                m_fine_sync_left--;
+                            else
+                                symbol_cnt = 1;
                         }
                         float snr_est2 = 0;
 

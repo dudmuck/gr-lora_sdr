@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""Long interleaving (coding rates 4/5LI, 4/6LI and 4/8LI) and the SF5/SF6 fine-sync symbols.
+"""Long interleaving (coding rates 4/5LI, 4/6LI and 4/8LI).
 
 Reference data come from two real transceivers:
 - SX1280 (RadioMaster Ranger Micro, 2.4 GHz, 812.5 kHz, implicit header, no
@@ -81,22 +81,23 @@ def frame_info_tag(offset, **info):
     return gr.tag_utils.python_to_tag((offset, pmt.intern("frame_info"), value))
 
 
-def frame_tags(offset, n_symbols, sf, cr, pay_len, impl_head=True, has_crc=False, ldro=False):
-    """frame_info tags frame_sync puts on the symbols of a long interleaving frame."""
+def frame_tags(offset, n_symbols, sf, cr, pay_len, impl_head=True, has_crc=False, ldro=False, legacy_sf56=False):
+    """frame_info tags frame_sync puts on the symbols of a frame."""
     info = dict(cr=cr, pay_len=pay_len, crc=int(has_crc), symb_numb=n_symbols, ldro=ldro)
-    if impl_head:
-        return [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, **info)]
-    return [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0),
+    start = dict(is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=legacy_sf56)
+    if impl_head and cr > 4:  # a single block
+        return [frame_info_tag(offset, **start, **info)]
+    return [frame_info_tag(offset, **start),
             frame_info_tag(offset + 8, is_header=False, err=0, **info)]
 
 
-def gray_mapped(sf, symbols, ldro=False):
+def gray_mapped(sf, symbols, ldro=False, legacy_sf56=False):
     """What fft_demod and gray_mapping hand the deinterleaver for these symbol values."""
     out = []
     for i, s in enumerate(symbols):
         v = (s - 1) % (1 << sf)  # fft_demod outputs s - 1 ...
-        if sf >= 7 and i < 8 or ldro:
-            v //= 4              # ... at reduced rate for the first 8 symbols at SF7+, and with LDRO
+        if (sf >= 7 or legacy_sf56) if i < 8 else ldro:
+            v //= 4              # ... at reduced rate for the first 8 symbols at SF7+, and for the others with LDRO
         out.append(v ^ (v >> 1))
     return out
 
@@ -120,7 +121,82 @@ class _Burst(gr.basic_block):
         return True
 
 
-class qa_long_interleaving(gr_unittest.TestCase):
+class LoraTestCase(gr_unittest.TestCase):
+    """Transmit and receive chains for the tests."""
+
+    def _encode(self, payload, n_symbols, sf, cr, impl_head=True, has_crc=False, ldro=False,
+                legacy_sf56=False):
+        """payload hex -> symbol values through whitening ... gray_demap"""
+        tb = gr.top_block()
+        burst = _Burst([payload])
+        whitening = lora_sdr.whitening(True, False)
+        sink = blocks.vector_sink_i()
+        tb.msg_connect((burst, "out"), (whitening, "msg"))
+        tb.connect(whitening, lora_sdr.header(impl_head, has_crc, cr, sf), lora_sdr.add_crc(has_crc),
+                   lora_sdr.hamming_enc(cr, sf, impl_head, legacy_sf56),
+                   lora_sdr.interleaver(cr, sf, ldro, BW, impl_head, legacy_sf56),
+                   lora_sdr.gray_demap(sf), sink)
+        tb.start()
+        deadline = time.time() + 5
+        while len(sink.data()) < n_symbols and time.time() < deadline:
+            time.sleep(0.01)
+        tb.stop()
+        tb.wait()
+        return list(sink.data())
+
+    def _decode(self, frame):
+        """Symbols of a frame through deinterleaver ... crc_verif -> payload hex, and whether the CRC is right if it has one."""
+        sf, cr, payload = frame["sf"], frame["cr"], bytes.fromhex(frame["payload"])
+        impl_head, has_crc, legacy_sf56 = frame["impl_head"], frame["has_crc"], frame.get("legacy_sf56", False)
+        tb = gr.top_block()
+        tags = frame_tags(0, len(frame["symbols"]), sf, cr, len(payload), impl_head, has_crc, frame["ldro"], legacy_sf56)
+        src = blocks.vector_source_s(gray_mapped(sf, frame["symbols"], frame["ldro"], legacy_sf56), False, 1, tags)
+        header = lora_sdr.header_decoder(impl_head, cr, len(payload), has_crc, 2, False)
+        sink, crc_ok = blocks.vector_sink_b(), blocks.vector_sink_b()
+        crc_verif = lora_sdr.crc_verif(0, True)
+        tb.connect(src, lora_sdr.deinterleaver(False), lora_sdr.hamming_dec(False), header,
+                   lora_sdr.dewhitening(), crc_verif, sink)
+        tb.connect((crc_verif, 1), crc_ok)
+        tb.run()
+        return bytes(sink.data()).hex(), list(crc_ok.data()) == [1] if has_crc else None
+
+    def _loopback(self, soft_decoding=False, sf=SF, cr=7, pay_len=PAY_LEN, impl_head=True,
+                  has_crc=False, ldro=0, samp_rate=4 * BW, n_frames=5, sync_word=[0x12], legacy_sf56=False):
+        payloads = [("LI-%04d!" % i).ljust(pay_len, "#")[:pay_len] for i in range(n_frames)]
+        burst = _Burst(payloads)
+        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head, samp_rate=samp_rate,
+                                       sf=sf, ldro_mode=ldro, frame_zero_padd=1280 << max(0, sf - 8),
+                                       sync_word=sync_word, legacy_sf56=legacy_sf56)
+        # frame_sync looks at more than one symbol at a time
+        tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (samp_rate // BW << sf))
+        rx = lora_sdr.lora_sdr_lora_rx(center_freq=2440000000, bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head,
+                                       pay_len=pay_len, samp_rate=samp_rate, sf=sf, soft_decoding=soft_decoding,
+                                       ldro_mode=ldro, print_rx=[False, False], sync_word=sync_word,
+                                       legacy_sf56=legacy_sf56)
+        sink = blocks.vector_sink_b()
+        tb = gr.top_block()
+        tb.msg_connect((burst, "out"), (tx, "in"))
+        tb.connect(tx, rx, sink)
+        tb.start()
+        deadline = time.time() + 10
+        while len(sink.data()) < len(payloads) * pay_len and time.time() < deadline:
+            time.sleep(0.05)
+        tb.stop()
+        tb.wait()
+        self.assertEqual(bytes(sink.data()), "".join(payloads).encode())
+
+    def _receive(self, samples, **parameters):
+        sf = parameters["sf"]
+        src = blocks.vector_source_c(samples.tolist() + [0j] * (40 << sf), False)
+        rx = lora_sdr.lora_sdr_lora_rx(print_rx=[False, False], **parameters)
+        sink = blocks.vector_sink_b()
+        self.tb = gr.top_block()
+        self.tb.connect(src, rx, sink)
+        self.tb.run()
+        return bytes(sink.data()).hex()
+
+
+class qa_long_interleaving(LoraTestCase):
 
     def setUp(self):
         self.tb = gr.top_block()
@@ -142,24 +218,6 @@ class qa_long_interleaving(gr_unittest.TestCase):
                         lora_sdr.dewhitening(), sink)
         self.tb.run()
         return bytes(sink.data())
-
-    def _encode(self, payload, n_symbols, sf, cr, impl_head=True, has_crc=False, ldro=False):
-        """payload hex -> symbol values through whitening ... gray_demap"""
-        tb = gr.top_block()
-        burst = _Burst([payload])
-        whitening = lora_sdr.whitening(True, False)
-        sink = blocks.vector_sink_i()
-        tb.msg_connect((burst, "out"), (whitening, "msg"))
-        tb.connect(whitening, lora_sdr.header(impl_head, has_crc, cr, sf), lora_sdr.add_crc(has_crc),
-                   lora_sdr.hamming_enc(cr, sf, impl_head), lora_sdr.interleaver(cr, sf, ldro, BW, impl_head),
-                   lora_sdr.gray_demap(sf), sink)
-        tb.start()
-        deadline = time.time() + 5
-        while len(sink.data()) < n_symbols and time.time() < deadline:
-            time.sleep(0.01)
-        tb.stop()
-        tb.wait()
-        return list(sink.data())
 
     def test_002_deinterleave_real_sx1280_symbols(self):
         """Demodulated real SX1280 symbols -> deinterleaver -> Hamming -> dewhitening."""
@@ -183,22 +241,8 @@ class qa_long_interleaving(gr_unittest.TestCase):
     def test_015_decode_sx1262_symbols(self):
         """SX1262 frames, explicit and implicit header, CRC and LDRO, from the symbols to the checked payload."""
         for frame in SX1262_FRAMES:
-            sf, cr, payload = frame["sf"], frame["cr"], bytes.fromhex(frame["payload"])
-            with self.subTest(sf=sf, cr=cr, impl_head=frame["impl_head"], payload=frame["payload"]):
-                tb = gr.top_block()
-                tags = frame_tags(0, len(frame["symbols"]), sf, cr, len(payload), frame["impl_head"],
-                                  frame["has_crc"], frame["ldro"])
-                src = blocks.vector_source_s(gray_mapped(sf, frame["symbols"], frame["ldro"]), False, 1, tags)
-                header = lora_sdr.header_decoder(frame["impl_head"], cr, len(payload), frame["has_crc"], 2, False)
-                sink, crc_ok = blocks.vector_sink_b(), blocks.vector_sink_b()
-                crc_verif = lora_sdr.crc_verif(0, True)
-                tb.connect(src, lora_sdr.deinterleaver(False), lora_sdr.hamming_dec(False), header,
-                           lora_sdr.dewhitening(), crc_verif, sink)
-                tb.connect((crc_verif, 1), crc_ok)
-                tb.run()
-                self.assertEqual(bytes(sink.data()), payload)
-                if frame["has_crc"]:
-                    self.assertEqual(list(crc_ok.data()), [1])
+            with self.subTest(**{key: frame[key] for key in ("sf", "cr", "impl_head", "payload")}):
+                self.assertEqual(self._decode(frame), (frame["payload"], True if frame["has_crc"] else None))
 
     def test_016_encode_sx1262_symbols(self):
         """The transmit chain makes the same symbols as an SX1262, including the unused bits."""
@@ -208,44 +252,17 @@ class qa_long_interleaving(gr_unittest.TestCase):
                                        frame["impl_head"], frame["has_crc"], frame["ldro"])
                 self.assertEqual(symbols, frame["symbols"])
 
-    def _loopback(self, fine_sync=False, soft_decoding=False, sf=SF, cr=7, pay_len=PAY_LEN, impl_head=True,
-                  has_crc=False, ldro=0, samp_rate=4 * BW, n_frames=5):
-        payloads = [("LI-%04d!" % i).ljust(pay_len, "#")[:pay_len] for i in range(n_frames)]
-        burst = _Burst(payloads)
-        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head, samp_rate=samp_rate,
-                                       sf=sf, ldro_mode=ldro, frame_zero_padd=1280 << max(0, sf - 8),
-                                       fine_sync=fine_sync)
-        # frame_sync looks at more than one symbol at a time
-        tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (samp_rate // BW << sf))
-        rx = lora_sdr.lora_sdr_lora_rx(center_freq=2440000000, bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head,
-                                       pay_len=pay_len, samp_rate=samp_rate, sf=sf, soft_decoding=soft_decoding,
-                                       ldro_mode=ldro, print_rx=[False, False], fine_sync=fine_sync)
-        sink = blocks.vector_sink_b()
-        tb = gr.top_block()
-        tb.msg_connect((burst, "out"), (tx, "in"))
-        tb.connect(tx, rx, sink)
-        tb.start()
-        deadline = time.time() + 10
-        while len(sink.data()) < len(payloads) * pay_len and time.time() < deadline:
-            time.sleep(0.05)
-        tb.stop()
-        tb.wait()
-        self.assertEqual(bytes(sink.data()), "".join(payloads).encode())
-
     def test_003_loopback(self):
         self._loopback()
 
-    def test_004_loopback_fine_sync(self):
-        self._loopback(fine_sync=True)
-
     def test_005_loopback_soft_decoding(self):
-        self._loopback(fine_sync=True, soft_decoding=True)
+        self._loopback(soft_decoding=True)
 
     def test_009_loopback_cr46_sf5(self):
-        self._loopback(fine_sync=True, sf=5, cr=6)
+        self._loopback(sf=5, cr=6)
 
     def test_010_loopback_cr46_sf5_soft_decoding(self):
-        self._loopback(fine_sync=True, soft_decoding=True, sf=5, cr=6)
+        self._loopback(soft_decoding=True, sf=5, cr=6)
 
     def test_011_loopback_sf7_13_bytes(self):
         self._loopback(sf=7, pay_len=13)
@@ -255,7 +272,7 @@ class qa_long_interleaving(gr_unittest.TestCase):
 
     def test_017_loopback_explicit_header(self):
         """All spreading factors and LI rates, with the parameters taken from the header."""
-        for sf in range(7, 13):
+        for sf in range(5, 13):
             with self.subTest(sf=sf):
                 self._loopback(sf=sf, cr=5 + sf % 3, impl_head=False, has_crc=True, pay_len=21, samp_rate=2 * BW,
                                soft_decoding=sf % 2 == 0, n_frames=3)
@@ -310,28 +327,17 @@ class qa_long_interleaving(gr_unittest.TestCase):
                         self.assertEqual(list(sink.data()), values)
 
     def test_023_invalid_parameters(self):
-        for sf, cr in ((0, 5), (6, 7), (7, 8)):  # an explicit header with LI needs SF7 to SF12
+        for sf, cr in ((0, 5), (4, 7), (13, 6), (7, 8)):  # an explicit header with LI needs the SF
             with self.subTest(sf=sf, cr=cr), self.assertRaises(ValueError):
                 lora_sdr.header(False, True, cr, sf)
         lora_sdr.header(False, True, 4)
         lora_sdr.header(True, True, 7)
 
-    def _receive(self, samples, **parameters):
-        sf = parameters["sf"]
-        src = blocks.vector_source_c(samples.tolist() + [0j] * (40 << sf), False)
-        rx = lora_sdr.lora_sdr_lora_rx(print_rx=[False, False], **parameters)
-        sink = blocks.vector_sink_b()
-        self.tb = gr.top_block()
-        self.tb.connect(src, rx, sink)
-        self.tb.run()
-        return bytes(sink.data()).hex()
-
-    def _real_iq(self, name, center_freq, sf, cr, pay_len, fine_sync):
+    def _real_iq(self, name, center_freq, sf, cr, pay_len):
         # The AD9361 front end of these recordings delivers SX128x frames conjugated
         # (the preamble appears as down-chirps); undo that before the LoRa receiver.
         return self._receive(np.conj(read_ci16(name)), center_freq=center_freq, bw=BW, cr=cr, has_crc=False,
-                             impl_head=True, pay_len=pay_len, samp_rate=4 * BW, sf=sf, ldro_mode=0,
-                             fine_sync=fine_sync)
+                             impl_head=True, pay_len=pay_len, samp_rate=4 * BW, sf=sf, ldro_mode=0)
 
     def test_024_real_sx1262_iq(self):
         """Real SX1262 frames, 4/5LI at SF7 and 4/8LI at SF9; the receiver takes the rate from the header."""
@@ -344,17 +350,17 @@ class qa_long_interleaving(gr_unittest.TestCase):
 
     def test_006_real_sx1280_iq(self):
         """Two real SX1280 frames (3.25 MS/s, channel-centred) through the receiver."""
-        self.assertEqual(self._real_iq("sx1280_elrs_sf6_li_2pkt.ci16", 2455400000, SF, 7, PAY_LEN, True),
+        self.assertEqual(self._real_iq("sx1280_elrs_sf6_li_2pkt.ci16", 2455400000, SF, 7, PAY_LEN),
                          "a8ebc1410d4e59cb" + "a8ecc1410d4e6664")
 
     def test_013_real_sx1280_iq_sf5_cr46(self):
         """Two real SX1280 frames at SF5, CR 4/6LI (ExpressLRS 500 Hz) through the receiver."""
-        self.assertEqual(self._real_iq("sx1280_elrs_sf5_cr46li_2pkt.ci16", 2440400000, 5, 6, 8, True),
+        self.assertEqual(self._real_iq("sx1280_elrs_sf5_cr46li_2pkt.ci16", 2440400000, 5, 6, 8),
                          "b401c1410d4e60f2" + "9401c1410d4e6643")
 
     def test_014_real_sx1280_iq_sf7_13_bytes(self):
         """Two real 13-byte SX1280 frames at SF7, CR 4/8LI (ExpressLRS 100 Hz Full) through the receiver."""
-        self.assertEqual(self._real_iq("sx1280_elrs_sf7_li_13b_2pkt.ci16", 2440400000, 7, 7, 13, False),
+        self.assertEqual(self._real_iq("sx1280_elrs_sf7_li_13b_2pkt.ci16", 2440400000, 7, 7, 13),
                          "0033806431000000000000df1e" + "1042c2021054a0c10724a45eb2")
 
 

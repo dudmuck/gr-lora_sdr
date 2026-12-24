@@ -279,6 +279,7 @@ namespace gr {
                     int sf = pmt::to_double(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), err));
                     if(sf != m_sf)
                         set_sf(sf);
+                    m_header_reduced_rate = first_block_codewords(tags[0].value) < m_sf;
                      //create downchirp taking CFO_int into account
                     build_upchirp(&m_upchirp[0], mod(cfo_int, m_samples_per_symbol), m_sf);
                     volk_32fc_conjugate_32fc(&m_downchirp[0], &m_upchirp[0], m_samples_per_symbol);
@@ -317,11 +318,12 @@ namespace gr {
                         add_item_tag(0, tags[0]);  // 8 LoRa symbols in the header
                 }
 
-                m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf : is_header || m_ldro;
+                m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf
+                                            : is_header ? m_header_reduced_rate : m_ldro;
                 if (m_soft_decoding) {
                     LLRs_block.push_back(get_LLRs(in));  // Store 'sf' LLRs
                 } else {                                 // Hard decoding
-                    // shift by -1 and use reduce rate if first block (header)
+                    // shift by -1 and use reduce rate if needed
                     output.push_back(bin_to_symbol(get_symbol_val(in)));
                 }
 

@@ -158,6 +158,61 @@ namespace gr {
     }
 
         /*
+         * There are two frame formats at SF5 and SF6:
+         * - SX126x, SX128x, LR11xx and LR20xx send two fine-synchronisation symbols (up-chirps of
+         *   value 1) after the SFD, and the first block carries sf bits per symbol, also with low
+         *   datarate optimisation.
+         * - The SX127x (legacy_sf56), which has SF6 with implicit header only, has no such symbols
+         *   and its first block is reduced rate (sf - 2 bits per symbol), as it is from SF7 on.
+         */
+
+        /// Number of fine-synchronisation symbols between the SFD and the first block.
+        inline uint8_t fine_sync_symbols(uint8_t sf, bool legacy_sf56)
+        {
+            return sf < 7 && !legacy_sf56 ? 2 : 0;
+        }
+
+        /// Number of codewords in the first block (8 symbols, CR 4/8), which is also its number of bits per symbol.
+        inline uint8_t first_block_codewords(uint8_t sf, bool legacy_sf56)
+        {
+            return sf < 7 && !legacy_sf56 ? sf : sf - 2;
+        }
+
+        /// Same, from the frame_info tag at the start of a frame.
+        inline uint8_t first_block_codewords(const pmt::pmt_t &frame_info)
+        {
+            return first_block_codewords(
+                pmt::to_long(pmt::dict_ref(frame_info, pmt::string_to_symbol("sf"), pmt::string_to_symbol("error"))),
+                pmt::to_bool(pmt::dict_ref(frame_info, pmt::string_to_symbol("legacy_sf56"), pmt::PMT_F)));
+        }
+
+        /// Number of symbols of a frame without long interleaving, from the first block on.
+        inline uint32_t frame_symbols(uint32_t n_codewords, uint8_t cr, uint8_t sf, bool ldro, bool legacy_sf56)
+        {
+            const uint32_t first = first_block_codewords(sf, legacy_sf56);
+            const uint32_t bits = ldro ? sf - 2 : sf;
+            return 8 + (n_codewords > first ? (n_codewords - first + bits - 1) / bits * (4 + cr) : 0);
+        }
+
+        /**
+         *  \brief  Values of the two sync word symbols of the preamble
+         *
+         *  \param  sync_word
+         *          Either the sync word (each half gives a symbol, 8 times its value) or the two values
+         *  \param  sf
+         *          The spreading factor. Values wrap at 2^sf, so sync words can look the same below SF7:
+         *          0x12 and 0x56 at SF5, for example.
+         */
+        inline std::vector<uint16_t> sync_word_symbols(std::vector<uint16_t> sync_word, uint8_t sf)
+        {
+            if (sync_word.size() == 1)
+                sync_word = {uint16_t(((sync_word[0] & 0xF0) >> 4) << 3), uint16_t((sync_word[0] & 0x0F) << 3)};
+            for (uint16_t &value : sync_word)
+                value %= 1u << sf;
+            return sync_word;
+        }
+
+        /*
          * Coding rate values, as Semtech transceivers and the explicit header use them:
          *   0: no parity, 1-4: 4/5, 4/6, 4/7, 4/8,
          *   5-7: 4/5, 4/6, 4/8 with long interleaving (LI).
@@ -189,14 +244,14 @@ namespace gr {
         /**
          * @brief Payload bytes carried by the explicit header block of an LI frame.
          *
-         * The explicit header block is the same as without LI (CR 4/8, diagonal, sf - 2
-         * codewords, 5 of them for the header), but only whole payload bytes count: with an
-         * even sf the last codeword only repeats the next payload nibble and is ignored by
-         * receivers. The payload that follows is whitened from the start of the sequence again.
+         * The explicit header block is the same as without LI (CR 4/8, diagonal, 5 codewords for
+         * the header), but only whole payload bytes count: with an even sf the last codeword only
+         * repeats the next payload nibble and is ignored by receivers. The payload that follows is
+         * whitened from the start of the sequence again.
          */
         inline uint32_t li_header_payload_bytes(uint8_t sf, uint32_t pay_len)
         {
-            return sf < 7 ? 0 : std::min<uint32_t>(pay_len, (sf - 7) / 2);
+            return std::min<uint32_t>(pay_len, (first_block_codewords(sf, false) - 5) / 2);
         }
 
         /// Number of codewords in the LI block of a frame.
@@ -216,8 +271,10 @@ namespace gr {
          * reduced rate from SF7 on, as they are without LI. The end of the last symbol is
          * filled with the stream again, taking the next codeword for each bit position.
          *
-         * Checked against SX1280, SX1281 and SX1262 frames. The symbol count is the one of the
-         * time on air computation in the Semtech drivers.
+         * Long interleaving doesn't exist in the legacy SF5/SF6 format.
+         *
+         * Checked against SX1280, SX1281, SX1262, LR1110 and LR2021 frames. The symbol count is
+         * the one of the time on air computation in the Semtech drivers.
          */
         class li_layout
         {

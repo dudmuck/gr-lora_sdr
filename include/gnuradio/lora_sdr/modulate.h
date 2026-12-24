@@ -47,10 +47,12 @@ namespace gr {
        * creating new instances.
        */
       /*!
-       * \param fine_sync at SF5 and SF6, send the two fine-synchronisation symbols
-       *        (up-chirps of value 1) after the SFD, as SX128x do.
+       * \param legacy_sf56 use the SX127x frame format at SF5 and SF6: no fine-synchronisation
+       *        symbols, and a first block at reduced rate. SX127x only have SF6, with implicit
+       *        header and without long interleaving. The default is the format of SX126x, SX128x,
+       *        LR11xx and LR20xx. No effect from SF7 on.
        */
-      static sptr make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words,uint32_t inter_frame_padd, uint16_t preamble_len, bool fine_sync = false);
+      static sptr make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words,uint32_t inter_frame_padd, uint16_t preamble_len, bool legacy_sf56 = false);
     };
 
   } // namespace lora_sdr

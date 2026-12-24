@@ -143,10 +143,11 @@ namespace gr
                         pay_cnt = 0;
                         m_li_head_bytes = 0;
                         m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), pmt::from_long(0)));
+                        m_first_codewords = m_sf ? first_block_codewords(tags[0].value) : 0;
                     }
                 }
             }
-            if (is_header && !m_impl_header && nitem_to_process < m_sf - 2 && nitem_to_process == ninput_items[0])
+            if (is_header && !m_impl_header && nitem_to_process < m_first_codewords && nitem_to_process == ninput_items[0])
                 return 0; // wait for the rest of the header block
             if (is_header && nitem_to_process < 5 && !m_impl_header) //ensure to have a full PHY header to process
             {

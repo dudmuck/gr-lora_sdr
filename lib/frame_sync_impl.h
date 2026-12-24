@@ -49,7 +49,9 @@ namespace gr
       uint8_t m_invalid_header;           ///< invalid header checksum
       bool m_impl_head;                   ///< use implicit header mode
       uint8_t m_os_factor;                ///< oversampling factor
+      std::vector<uint16_t> m_sync_word_param; ///< sync word parameter, either the sync word or the values of its two symbols
       std::vector<uint16_t> m_sync_words; ///< vector containing the two sync words (network identifiers)
+      bool m_check_sync_words[2];         ///< whether to compare the received network identifiers with m_sync_words
       bool m_ldro;                        ///< use of low datarate optimisation mode
 
       uint8_t m_n_up_req;            ///< number of consecutive upchirps required to trigger a detection
@@ -111,7 +113,7 @@ namespace gr
       uint32_t m_li_pay_len = 0;    ///< payload length in bytes
       bool m_li_has_crc = false;    ///< payload CRC present
       uint8_t m_li_ldro_mode = 0;   ///< mode of the low datarate optimisation (0: off, 1: on, 2: auto)
-      bool m_fine_sync;             ///< skip the two SF5/SF6 fine-synchronisation symbols (SX128x)
+      bool m_legacy_sf56;           ///< SX127x frame format at SF5 and SF6
       uint8_t m_fine_sync_left = 0; ///< fine-synchronisation symbols still to skip in this frame
       bool m_li_frame = false;      ///< the current frame is an implicit header frame with long interleaving
       float off_by_one_id; ///< Indicate that the network identifiers where off by one and corrected (float used as saved in a float32 bin file)
@@ -181,10 +183,20 @@ namespace gr
           */
       void set_sf(int sf);
 
+      /**
+          *  \brief  Set m_sync_words for the current SF
+          */
+      void set_sync_words();
+
+      /**
+          *  \brief  Signed distance from a symbol value to another one, which wrap at 2^sf
+          */
+      int symbol_distance(int from, int to) const;
+
       float determine_snr(const gr_complex *samples);
 
     public:
-      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool fine_sync);
+      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56);
       ~frame_sync_impl();
 
       // Where all the action really happens

@@ -1,9 +1,13 @@
 # Unreleased
 - Add long interleaving, selected with the coding rate values Semtech transceivers use: 5 (4/5LI), 6 (4/6LI) and 7 (4/8LI)
-    - Implicit and explicit header (SF7 to SF12), with or without low datarate optimisation. With an explicit header the receiver recognises it from the coding rate in the header
+    - Implicit and explicit header, with or without low datarate optimisation. With an explicit header the receiver recognises it from the coding rate in the header
     - _header_ has a new optional parameter `sf`, needed for long interleaving with an explicit header. _hamming\_enc_ and _interleaver_ have a new optional parameter `impl_head`, needed for long interleaving with an implicit header
     - Verified on frames of an SX1280 (SF5 to SF8), and in both directions with an SX1262, an LR1110 and an LR2021 (SF7 to SF12)
-- Add the two fine-synchronisation up-chirps the SX1280 inserts after the SFD at SF5/SF6 to _modulate_ and _frame\_sync_ (option `fine_sync`)
+- Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
+    - SF5 and SF6 now work with an explicit header
+    - The previous format, the one of the SX127x at SF6, needs the new option `legacy_sf56` of _lora\_tx_, _lora\_rx_, _modulate_, _frame\_sync_, _hamming\_enc_ and _interleaver_
+    - Verified on frames of an LR1110 and an LR2021
+- Fix sync words with a symbol value of 2^SF or more at SF5 and SF6, such as 0x34 at SF5
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix _crc\_verif_ holding back a frame until more input arrives when two frames reach it in one call
 - Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5

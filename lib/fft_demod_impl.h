@@ -27,6 +27,7 @@ namespace gr {
       bool max_log_approx;     ///< use Max-log approximation in LLR formula
       bool m_new_frame;       ///< To be notify when receive a new frame to estimate SNR
       bool m_ldro; ///< use low datarate optimisation
+      bool m_header_reduced_rate = true; ///< the first block is reduced rate
       unsigned int m_symb_numb; ///< number of symbols in the frame
       unsigned int m_symb_cnt; ///< number of symbol already output in current frame
 

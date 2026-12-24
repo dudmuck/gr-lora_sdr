@@ -12,15 +12,15 @@ namespace gr
   {
 
     hamming_enc::sptr
-    hamming_enc::make(uint8_t cr, uint8_t sf, bool impl_head)
+    hamming_enc::make(uint8_t cr, uint8_t sf, bool impl_head, bool legacy_sf56)
     {
-      return gnuradio::get_initial_sptr(new hamming_enc_impl(cr, sf, impl_head));
+      return gnuradio::get_initial_sptr(new hamming_enc_impl(cr, sf, impl_head, legacy_sf56));
     }
 
     /*
      * The private constructor
      */
-    hamming_enc_impl::hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head)
+    hamming_enc_impl::hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head, bool legacy_sf56)
         : gr::sync_block("hamming_enc",
                          gr::io_signature::make(1, 1, sizeof(uint8_t)),
                          gr::io_signature::make(1, 1, sizeof(uint8_t)))
@@ -28,6 +28,7 @@ namespace gr
       m_cr = cr;
       m_sf = sf;
       m_impl_head = impl_head;
+      m_legacy_sf56 = legacy_sf56;
       set_tag_propagation_policy(TPP_ONE_TO_ONE);
     }
 
@@ -103,7 +104,7 @@ namespace gr
 #ifdef GRLORA_DEBUG
         std::cout << std::hex << (int)in_data[i] << "   ";
 #endif
-        const bool first_block = m_cnt < m_sf - 2 && !(cr_is_li(m_cr) && m_impl_head);
+        const bool first_block = m_cnt < first_block_codewords(m_sf, m_legacy_sf56) && !(cr_is_li(m_cr) && m_impl_head);
         uint8_t cr_app = first_block ? 4 : cr_parity_bits(m_cr);
         data_bin = int2bool(in_data[i], 4);
 

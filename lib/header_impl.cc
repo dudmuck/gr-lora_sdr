@@ -45,8 +45,8 @@ namespace gr
         {
             if (cr > MAX_CR)
                 throw std::invalid_argument("header: the coding rate must be 0 to 7");
-            if (cr_is_li(cr) && !impl_head && (sf < 7 || sf > 12))
-                throw std::invalid_argument("header: long interleaving (cr 5 to 7) with an explicit header needs the spreading factor, 7 to 12");
+            if (cr_is_li(cr) && !impl_head && (sf < MIN_SF || sf > MAX_SF))
+                throw std::invalid_argument("header: long interleaving (cr 5 to 7) with an explicit header needs the spreading factor, 5 to 12");
         }
 
         void header_impl::set_cr(uint8_t cr){
@@ -91,8 +91,8 @@ namespace gr
 
         int header_impl::li_work(const uint8_t *in, uint8_t *out, int ninput, int noutput)
         {
-            // The header block has room for sf - 7 payload nibbles.
-            const int block_nibbles = m_sf - 7;
+            // Payload nibbles the header block has room for, after the 5 of the header.
+            const int block_nibbles = first_block_codewords(m_sf, false) - 5;
             const int pay_nibbles = 2 * m_payload_len;
             const int head_bytes = li_header_payload_bytes(m_sf, m_payload_len);
             const int n_out = 5 + block_nibbles + pay_nibbles - 2 * head_bytes;
@@ -186,7 +186,7 @@ namespace gr
                     m_li_frame = li_explicit();
                     int frame_len = m_payload_len * 2 + (m_impl_head ? 0 : 5); // 5 being the explicit header length
                     if (m_li_frame) // the payload nibbles left over in the header block are sent again after it
-                        frame_len += m_sf - 7 - 2 * li_header_payload_bytes(m_sf, m_payload_len);
+                        frame_len += first_block_codewords(m_sf, false) - 5 - 2 * li_header_payload_bytes(m_sf, m_payload_len);
                     m_tags[0].value = pmt::from_long(frame_len);
                 }
             }

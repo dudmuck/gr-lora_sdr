@@ -118,6 +118,7 @@ namespace gr {
                 
                 if (m_is_header) {
                     m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), err));
+                    m_first_codewords = first_block_codewords(tags[0].value);
                     // std::cout<<"deinterleaver_header "<<tags[0].offset<<std::endl;
                     // is_first = true;
                 } else {
@@ -127,7 +128,7 @@ namespace gr {
                     // std::cout<<"\ndeinter_cr "<<tags[0].offset<<" - cr: "<<(int)m_cr<<"\n";
                 }
             }
-            sf_app = (m_is_header||m_ldro) ? m_sf - 2 : m_sf;  // Use reduced rate for the first block
+            sf_app = m_is_header ? m_first_codewords : m_ldro ? m_sf - 2 : m_sf;
             cw_len = m_is_header ? 8 : m_cr + 4;
             // std::cout << "sf_app " << +sf_app << " cw_len " << +cw_len << std::endl;
 

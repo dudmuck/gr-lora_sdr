@@ -12,15 +12,15 @@ namespace gr
   {
 
     interleaver::sptr
-    interleaver::make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head)
+    interleaver::make(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head, bool legacy_sf56)
     {
-      return gnuradio::get_initial_sptr(new interleaver_impl(cr, sf, ldro, bw, impl_head));
+      return gnuradio::get_initial_sptr(new interleaver_impl(cr, sf, ldro, bw, impl_head, legacy_sf56));
     }
 
     /*
      * The private constructor
      */
-    interleaver_impl::interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head)
+    interleaver_impl::interleaver_impl(uint8_t cr, uint8_t sf, uint8_t ldro, int bw, bool impl_head, bool legacy_sf56)
         : gr::block("interleaver",
                     gr::io_signature::make(1, 1, sizeof(uint8_t)),
                     gr::io_signature::make(1, 1, sizeof(uint32_t)))
@@ -42,6 +42,7 @@ namespace gr
       set_tag_propagation_policy(TPP_DONT);
       m_has_config_tag = false;
       m_impl_head = impl_head;
+      m_legacy_sf56 = legacy_sf56;
       m_ninput_required = 1;
     }
 
@@ -57,7 +58,7 @@ namespace gr
 
     uint32_t interleaver_impl::li_first_codewords() const
     {
-      return m_impl_head ? 0 : m_sf - 2;
+      return m_impl_head ? 0 : first_block_codewords(m_sf, m_legacy_sf56);
     }
 
     int interleaver_impl::long_interleaving_work(const uint8_t *in, uint32_t *out, int ninput, int noutput)
@@ -193,8 +194,8 @@ namespace gr
           // std::cout<<"update tag"<<std::endl;
           // std::cout<<"Sf Interleaver inside "<< static_cast<int>(m_sf) <<std::endl;
           m_framelen_tag.value = pmt::from_long(cr_is_li(m_cr)
-              ? (long)((m_impl_head ? 0 : 8) + li_layout(m_frame_len - li_first_codewords(), m_cr, m_sf, m_ldro, m_impl_head).n_symb)
-              : 8 + std::max((int)std::ceil((double)(m_frame_len - m_sf + 2) / (m_sf-2*m_ldro)) * (m_cr + 4), 0)); //get number of items in frame
+              ? (m_impl_head ? 0 : 8) + li_layout(m_frame_len - li_first_codewords(), m_cr, m_sf, m_ldro, m_impl_head).n_symb
+              : frame_symbols(m_frame_len, m_cr, m_sf, m_ldro, m_legacy_sf56)); //get number of items in frame
           m_framelen_tag.offset = nitems_written(0); 
         }
       }
@@ -210,8 +211,9 @@ namespace gr
 
       // nitems_to_process = std::min(nitems_to_process)
       // handle the first interleaved block special case
-      uint8_t cw_len = 4 + (((int)cw_cnt < m_sf - 2) ? 4 : m_cr);
-      uint8_t sf_app = (((int)cw_cnt < m_sf - 2) ||m_ldro) ? m_sf - 2 : m_sf;
+      const bool first_block = cw_cnt < first_block_codewords(m_sf, m_legacy_sf56);
+      uint8_t cw_len = 4 + (first_block ? 4 : m_cr);
+      uint8_t sf_app = first_block ? first_block_codewords(m_sf, m_legacy_sf56) : m_ldro ? m_sf - 2 : m_sf;
 
       nitems_to_process = std::min(nitems_to_process,(int)sf_app);
       if(std::floor((float)noutput_items/cw_len)==0)
@@ -259,8 +261,8 @@ namespace gr
           {
             inter_bin[i][j] = cw_bin[mod((i - j - 1), sf_app)][i];
           }
-          //For the first bloc we add a parity bit and a zero in the end of the lora symbol(reduced rate)
-          if (((int)cw_cnt == m_sf - 2)||m_ldro)
+          //At reduced rate we add a parity bit and a zero in the end of the lora symbol
+          if (sf_app < m_sf)
             inter_bin[i][sf_app] = accumulate(inter_bin[i].begin(), inter_bin[i].end(), 0) % 2;
 
           out[i] = bool2int(inter_bin[i]);

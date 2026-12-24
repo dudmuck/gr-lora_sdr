@@ -13,9 +13,10 @@ namespace gr {
         uint8_t m_sf; ///< Transmission spreading factor
         int m_cnt; ///< count the number of processed items in the current frame
         bool m_impl_head; ///< implicit header mode (only matters with long interleaving)
+        bool m_legacy_sf56; ///< SX127x frame format at SF5 and SF6
 
      public:
-      hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head);
+      hamming_enc_impl(uint8_t cr, uint8_t sf, bool impl_head, bool legacy_sf56);
       ~hamming_enc_impl();
 
 

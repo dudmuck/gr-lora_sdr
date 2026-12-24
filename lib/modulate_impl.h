@@ -21,6 +21,7 @@ namespace gr {
         uint32_t m_bw; ///< Transmission bandwidth (Works only for samp_rate=bw)
         uint32_t m_number_of_bins; ///< number of bin per loar symbol
         int m_samples_per_symbol; ///< samples per symbols(Works only for 2^sf)
+        std::vector<uint16_t> m_sync_word_param; ///< sync word parameter, either the sync word or the values of its two symbols
         std::vector<uint16_t> m_sync_words; ///< sync words (network id) 
 
         int m_ninput_items_required; ///< number of samples required to call this block (forecast)
@@ -35,8 +36,8 @@ namespace gr {
         std::vector<gr_complex> m_downchirp; ///< reference downchirp
 
         uint16_t m_preamb_len; ///< number of upchirps in the preamble
-        bool m_fine_sync; ///< send the SF5/SF6 fine-synchronisation symbols (SX128x)
-        uint8_t fine_sync_symbols() const { return (m_fine_sync && m_sf < 7) ? 2 : 0; }
+        bool m_legacy_sf56; ///< SX127x frame format at SF5 and SF6
+        uint8_t m_fine_sync_symbols; ///< number of fine-synchronisation symbols after the SFD
         int32_t samp_cnt; ///< counter of the number of lora samples sent
         int32_t preamb_samp_cnt; ///< counter of the number of preamble symbols output
         uint32_t padd_cnt; ///< counter of the number of null symbols output after each frame
@@ -47,7 +48,7 @@ namespace gr {
         tag_t m_framelen_tag;
 
      public:
-      modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamb_len, bool fine_sync);
+      modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamb_len, bool legacy_sf56);
       ~modulate_impl();
 
       void set_sf(uint8_t sf);
