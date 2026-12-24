@@ -33,7 +33,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 
 ## Functionalities
 
-- Sending and receiving LoRa packets between USRP-USRP and USRP-commercial LoRa transceiver (tested with RFM95, SX1276, SX1262, LR1110, LR2021).
+- Sending and receiving LoRa packets between USRP-USRP and USRP-commercial LoRa transceiver (tested with RFM95, SX1272, SX1276, SX1262, LR1110, LR2021).
 
 - Parameters available:
 	- Spreading factors: 5-12*
@@ -46,9 +46,13 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Low datarate optimisation mode 
 	- Utilisation of soft-decision decoding for improved performances
 
-\* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56` (untested with a real SX127x). Verified in both directions with an SX1262, an LR1110 and an LR2021, with coding rates 1 to 7, both header modes, payloads up to 255 bytes, low datarate optimisation, and the SX127x compatible mode of the LR1110 and LR2021 at SF6.
+\* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56`. The two formats are not compatible. Verified in both directions, with payloads up to 255 bytes and low datarate optimisation:
+- The newer format with an SX1262, an LR1110 and an LR2021: coding rates 1 to 7, both header modes
+- `legacy_sf56` at SF6 with an SX1272: coding rates 1 to 4; and with the SX127x compatible mode of the LR1110 and LR2021
 
 The two sync word symbols wrap at 2^SF, so below SF7 different sync words can look the same (0x12 and 0x56 at SF5), and those with both symbols 0 can't be received (0x44 at SF5). The SX1262 we tested lost some packets when only the second symbol was 0, as with 0x34 at SF5, also packets sent by an LR1110 or LR2021. An LR1110 received the same signals without loss.
+
+With an SX1272 at SF6, use sync words with both digits between 1 and 7, such as 0x12 or 0x34. The one we tested received no packets when either symbol was 0, and it sends the symbol of a digit from 8 on mostly outside the channel.
 
 \** The coding rate values are those of the explicit header, so a receiver in explicit header mode needs no setting. Semtech gives a maximum payload of 253 bytes when the CRC is on. Verified with:
 - LR1110 and LR2021, in both directions: explicit header with 4/5LI (SF7, SF10), 4/6LI (SF7, SF8, SF11) and 4/8LI (SF7, SF9, SF12), implicit header with 4/5LI (SF9), 4/6LI (SF12) and 4/8LI (SF7); payloads of 3 to 253 bytes, low datarate optimisation at SF12.

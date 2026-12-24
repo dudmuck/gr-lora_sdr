@@ -6,7 +6,7 @@
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header
     - The previous format, the one of the SX127x at SF6, needs the new option `legacy_sf56` of _lora\_tx_, _lora\_rx_, _modulate_, _frame\_sync_, _hamming\_enc_ and _interleaver_
-    - Verified in both directions with an SX1262, an LR1110 and an LR2021
+    - Verified in both directions with an SX1262, an LR1110 and an LR2021, and `legacy_sf56` with an SX1272
 - Fix sync words with a symbol value of 2^SF or more at SF5 and SF6, such as 0x34 at SF5
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
