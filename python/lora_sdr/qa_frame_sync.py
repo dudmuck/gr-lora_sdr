@@ -19,11 +19,11 @@ STEPS = 8   # time offsets per receiver sample
 
 class qa_frame_sync(LoraTestCase):
 
-    def _frame(self, payload, sf):
+    def _frame(self, payload, sf, **kwargs):
         """One frame with OS * STEPS samples per chip."""
         samp_rate = OS * STEPS * BW
         tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=samp_rate, sf=sf,
-                                       ldro_mode=0, frame_zero_padd=64)
+                                       ldro_mode=0, frame_zero_padd=64, **kwargs)
         tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (OS * STEPS << sf))
         burst, sink = _Burst([payload]), blocks.vector_sink_c()
         tb = gr.top_block()
@@ -134,6 +134,35 @@ class qa_frame_sync(LoraTestCase):
         # the highest possible center frequency, as this signal has no clock offset
         data, _, _ = self._receive([pad, frame, pad], sf, center_freq=4000000000)
         self.assertEqual(data, payload)
+
+    def test_006_drifting_carrier(self):
+        """A transmitter's carrier can drift at the start of a frame. The two network identifiers are then rounded
+        differently at some offsets, and the second one tells the offset of the payload."""
+        sf, payload, drift, time_constant = 7, b"LoRa!", 1.5, 10  # in bins and symbols
+        samples_per_symbol = OS << sf
+        frame = self._frame(payload.decode(), sf)
+        offsets = range(0, OS * STEPS, 2)
+        for cfo in (0, 0.25, 0.375, 0.875):  # in bins
+            with self.subTest(cfo=cfo):
+                frames = [np.zeros(20 * samples_per_symbol)]
+                for i, offset in enumerate(offsets):
+                    samples = frame[offset::STEPS]
+                    t = np.arange(len(samples)) / samples_per_symbol
+                    phase = cfo * t + drift * time_constant * (1 - np.exp(-t / time_constant))
+                    frames += [samples * np.exp(2j * np.pi * phase),
+                               np.zeros(20 * samples_per_symbol + i * samples_per_symbol // len(offsets))]
+                # the highest possible center frequency, as this signal has no clock offset
+                data, _, _ = self._receive(frames, sf, snr=20, center_freq=4000000000)
+                self.assertEqual(data, payload * len(offsets))
+
+    def test_007_other_sync_words(self):
+        sf, pad = 7, np.zeros(20 * OS << 7)
+        frames = [pad]
+        for sync_word in ([0x13], [0x22], [8, 18], [8, 14], [11, 16]):
+            frames += [self._frame("wrong", sf, sync_word=sync_word)[::STEPS], pad]
+        frames += [self._frame("right", sf, sync_word=[0x12])[::STEPS], pad]
+        data, _, _ = self._receive(frames, sf, snr=20)
+        self.assertEqual(data, b"right")
 
 
 if __name__ == "__main__":

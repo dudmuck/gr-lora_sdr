@@ -856,8 +856,9 @@ namespace gr
                     else // net ID 1 valid
                     {
                         net_id_off = symbol_distance(m_sync_words[0], netid1);
-                        if (m_check_sync_words[1] && // match netid2 only if requested
-                            mod(netid2 - net_id_off, m_number_of_bins) != (int32_t)m_sync_words[1]) // wrong id 2
+                        // When the carrier drifts and its offset is about half a bin, the second id can be one off from the first
+                        const int net_id_drift = m_check_sync_words[1] ? symbol_distance(m_sync_words[1], netid2 - net_id_off) : 0;
+                        if (abs(net_id_drift) > 1) // wrong id 2
                         {
                             m_state = DETECT;
                             symbol_cnt = 1;
@@ -868,6 +869,7 @@ namespace gr
                         }
                         else
                         {
+                            net_id_off += net_id_drift; // the second id is closer to the payload
                             if (net_id_off != 0 && abs(net_id_off) > 1)
                                 std::cout << RED << "[frame_sync_impl.cc] net id offset >1: " << net_id_off << RESET << std::endl;
                             if (m_should_log)
