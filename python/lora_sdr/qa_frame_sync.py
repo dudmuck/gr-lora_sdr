@@ -122,6 +122,19 @@ class qa_frame_sync(LoraTestCase):
                 self.assertEqual(data, payload * 4)
                 np.testing.assert_allclose(log[:, 0], snr, atol=1)
 
+    def test_005_first_network_identifier_before_its_window(self):
+        """With a negative carrier offset, the first network identifier begins in the window of the last preamble symbol.
+        This part has to be used too: here the rest is attenuated."""
+        sf, cfo, payload = 7, -28, b"LoRa!"
+        samples_per_symbol = OS << sf
+        frame = self._frame(payload.decode(), sf)[::STEPS].copy()
+        frame[8 * samples_per_symbol - cfo * OS:9 * samples_per_symbol] *= 0.1
+        frame = frame * np.exp(2j * np.pi * cfo / samples_per_symbol * np.arange(len(frame)))
+        pad = np.zeros(20 * samples_per_symbol)
+        # the highest possible center frequency, as this signal has no clock offset
+        data, _, _ = self._receive([pad, frame, pad], sf, center_freq=4000000000)
+        self.assertEqual(data, payload)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)

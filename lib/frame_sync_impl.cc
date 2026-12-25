@@ -635,7 +635,7 @@ namespace gr
                     { // look for additional upchirps. Won't work if network identifier 1 equals 2^sf-1, 0 or 1!
                         if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
                             up_val = bin_idx > 1 ? -1 : bin_idx;
-                        copy_input(&net_id_samp[0], &in[(int)0.75 * m_samples_per_symbol], 0.25 * m_samples_per_symbol);
+                        copy_input(&net_id_samp[0], &in[m_samples_per_symbol * 3 / 4], m_samples_per_symbol / 4);
                         if (additional_upchirps >= 3)
                             std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
                         else
