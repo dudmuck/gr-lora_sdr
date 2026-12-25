@@ -1,3 +1,5 @@
+# Unreleased
+- Fix _crc\_verif_ when several frames reach it in one call: the later ones were held back or checked with the wrong length, and the frames after them were corrupted too
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7
