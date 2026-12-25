@@ -14,6 +14,7 @@
 - Fix _frame\_sync_ reading outside its buffer when a large CFO/STO estimate moves the network-ID window (segfault)
 - Fix _frame\_sync_ estimating the carrier frequency offset one bin too low at some time offsets. The clock offset derived from it was wrong too, which corrupted the end of long frames at wide bandwidths
 - Fix _frame\_sync_ missing frames when it looks for the preamble with windows that begin in the middle of an up-chirp. In a simulation at SF7, 0 dB SNR and random offsets, 13 of 1000 frames were lost, now none
+- Fix _frame\_sync_ copying samples of the preamble before they arrive, or after they left its input buffer. When the preamble is 2 to 6 symbols longer than `preamble_len`, the logged SNR was up to 8 dB too low
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ holding back a frame until more input arrives when two frames reach it in one call
 - Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5

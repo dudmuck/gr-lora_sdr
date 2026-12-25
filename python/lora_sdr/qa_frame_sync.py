@@ -107,6 +107,21 @@ class qa_frame_sync(LoraTestCase):
                 data, _, _ = self._receive(frames, sf, snr=10)
                 self.assertEqual(data.count(payload), len(offsets))
 
+    def test_004_snr_with_longer_preamble(self):
+        """All the symbols used for the SNR estimate are from the preamble."""
+        sf, payload, snr = 7, b"LoRa!", 10
+        pad = np.zeros(20 * OS << sf)
+        frame = self._frame(payload.decode(), sf)[::STEPS]
+        for preamble_len in (8, 10, 12, 14, 16, 20):
+            with self.subTest(preamble_len=preamble_len):
+                longer = np.concatenate((np.tile(frame[:OS << sf], preamble_len - 8), frame))
+                frames = [pad]
+                for offset in (0, 30, 60, 90):  # in chips
+                    frames += [np.zeros(offset * OS), longer, pad]
+                data, _, log = self._receive(frames, sf, snr=snr)
+                self.assertEqual(data, payload * 4)
+                np.testing.assert_allclose(log[:, 0], snr, atol=1)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)

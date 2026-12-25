@@ -356,6 +356,11 @@ namespace gr
             return peak;
         }
 
+        uint32_t frame_sync_impl::raw_up_index(int window) const
+        {
+            return m_samples_per_symbol * (m_n_up_req + window) - m_os_factor * k_hat - m_os_factor / 2;
+        }
+
         float frame_sync_impl::determine_energy(const gr_complex *samples, int length = 1)
         {
             volk::vector<float> magsq_chirp(m_number_of_bins * length);
@@ -592,7 +597,8 @@ namespace gr
                     cfo_frac_sto_frac_est = false;
                     up_val = 0;
                     k_hat = most_frequent(&preamb_up_vals[0], preamb_up_vals.size());
-                    copy_input(&net_id_samp[0], &in[int(0.75 * m_samples_per_symbol - k_hat * m_os_factor)], 0.25 * m_samples_per_symbol);
+                    // the quarter of a symbol before the next window; it can start in the previous one, which is not in the input any more
+                    memcpy(&net_id_samp[0], &preamble_raw_up[raw_up_index(0) - m_samples_per_symbol / 4], m_samples_per_symbol / 4 * sizeof(gr_complex));
 
                     // perform the coarse synchronization
                     items_to_consume = m_os_factor * ((int)(m_number_of_bins - k_hat));
@@ -631,20 +637,17 @@ namespace gr
                             up_val = bin_idx > 1 ? -1 : bin_idx;
                         copy_input(&net_id_samp[0], &in[(int)0.75 * m_samples_per_symbol], 0.25 * m_samples_per_symbol);
                         if (additional_upchirps >= 3)
-                        {
                             std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
-                            copy_input(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + 3)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol);
-                        }
                         else
-                        {
-                            copy_input(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + additional_upchirps)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol);
                             additional_upchirps++;
-                        }
+                        // one chip more than the window, for the fractional STO
+                        copy_input(&preamble_raw_up[raw_up_index(additional_upchirps - 1)], &in[0], m_samples_per_symbol + m_os_factor);
                     }
                     else
                     { // network identifier 1 correct or off by one
                         symbol_cnt = NET_ID2;
                         copy_input(&net_id_samp[0.25 * m_samples_per_symbol], &in[0], m_samples_per_symbol);
+                        copy_input(&preamble_raw_up[raw_up_index(additional_upchirps)], &in[0], m_samples_per_symbol + m_os_factor);
                         net_ids[0] = bin_idx;
                     }
                     break;

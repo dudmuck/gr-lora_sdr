@@ -166,6 +166,11 @@ namespace gr
       int merge_split_peak(int peak) const;
 
       /**
+          *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
+          */
+      uint32_t raw_up_index(int window) const;
+
+      /**
           *  \brief  Determine the energy of a symbol.
           *
           *  \param  samples
