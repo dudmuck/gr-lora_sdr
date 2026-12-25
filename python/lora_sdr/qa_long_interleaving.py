@@ -161,18 +161,19 @@ class LoraTestCase(gr_unittest.TestCase):
         return bytes(sink.data()).hex(), list(crc_ok.data()) == [1] if has_crc else None
 
     def _loopback(self, soft_decoding=False, sf=SF, cr=7, pay_len=PAY_LEN, impl_head=True,
-                  has_crc=False, ldro=0, samp_rate=4 * BW, n_frames=5, sync_word=[0x12], legacy_sf56=False):
+                  has_crc=False, ldro=0, samp_rate=4 * BW, n_frames=5, sync_word=[0x12], legacy_sf56=False,
+                  invert_iq=False):
         payloads = [("LI-%04d!" % i).ljust(pay_len, "#")[:pay_len] for i in range(n_frames)]
         burst = _Burst(payloads)
         tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head, samp_rate=samp_rate,
                                        sf=sf, ldro_mode=ldro, frame_zero_padd=1280 << max(0, sf - 8),
-                                       sync_word=sync_word, legacy_sf56=legacy_sf56)
+                                       sync_word=sync_word, legacy_sf56=legacy_sf56, invert_iq=invert_iq)
         # frame_sync looks at more than one symbol at a time
         tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (samp_rate // BW << sf))
         rx = lora_sdr.lora_sdr_lora_rx(center_freq=2440000000, bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head,
                                        pay_len=pay_len, samp_rate=samp_rate, sf=sf, soft_decoding=soft_decoding,
                                        ldro_mode=ldro, print_rx=[False, False], sync_word=sync_word,
-                                       legacy_sf56=legacy_sf56)
+                                       legacy_sf56=legacy_sf56, invert_iq=invert_iq)
         sink = blocks.vector_sink_b()
         tb = gr.top_block()
         tb.msg_connect((burst, "out"), (tx, "in"))

@@ -16,7 +16,7 @@ import signal
 from . import lora_sdr_python as lora_sdr
 
 class lora_sdr_lora_tx(gr.hier_block2):
-    def __init__(self, bw=125000, cr=1, has_crc=True, impl_head=False, samp_rate=250000, sf=7, ldro_mode=2, frame_zero_padd=2**7, sync_word=[0x12], legacy_sf56=False):
+    def __init__(self, bw=125000, cr=1, has_crc=True, impl_head=False, samp_rate=250000, sf=7, ldro_mode=2, frame_zero_padd=2**7, sync_word=[0x12], legacy_sf56=False, invert_iq=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_tx",
                 gr.io_signature(0, 0, 0),
@@ -36,13 +36,14 @@ class lora_sdr_lora_tx(gr.hier_block2):
         self.frame_zero_padd = frame_zero_padd
         self.sync_word = sync_word
         self.legacy_sf56 = legacy_sf56
+        self.invert_iq = invert_iq
         self._check_legacy_sf56(sf, cr)
 
         ##################################################
         # Blocks
         ##################################################
         self.lora_sdr_whitening_0 = lora_sdr.whitening(False,False,',','packet_len')
-        self.lora_sdr_modulate_0 = lora_sdr.modulate(sf, samp_rate, bw, sync_word,frame_zero_padd,8, legacy_sf56)
+        self.lora_sdr_modulate_0 = lora_sdr.modulate(sf, samp_rate, bw, sync_word,frame_zero_padd,8, legacy_sf56, invert_iq)
         self.lora_sdr_interleaver_0 = lora_sdr.interleaver(cr, sf, ldro_mode, bw, impl_head, legacy_sf56)
         self.lora_sdr_header_0 = lora_sdr.header(impl_head, has_crc, cr, sf)
         self.lora_sdr_hamming_enc_0 = lora_sdr.hamming_enc(cr, sf, impl_head, legacy_sf56)

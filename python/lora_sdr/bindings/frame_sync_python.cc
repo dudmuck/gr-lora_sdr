@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(frame_sync.h)                                        */
-/* BINDTOOL_HEADER_FILE_HASH(d4ee60a8c76f8c1733b2a884f41704ee) */
+/* BINDTOOL_HEADER_FILE_HASH(8b8e8f29debca6ef58f5d6b4ec3d5b98) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -39,7 +39,7 @@ void bind_frame_sync(py::module &m) {
       .def(py::init(&frame_sync::make), py::arg("center_freq"),
            py::arg("bandwidth"), py::arg("sf"), py::arg("impl_head"),
            py::arg("sync_word"), py::arg("os_factor"), py::arg("preamble_len"),
-           py::arg("legacy_sf56") = false,
+           py::arg("legacy_sf56") = false, py::arg("invert_iq") = false,
            D(frame_sync, make))
 
       ;

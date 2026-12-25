@@ -115,6 +115,7 @@ namespace gr
       bool m_li_has_crc = false;    ///< payload CRC present
       uint8_t m_li_ldro_mode = 0;   ///< mode of the low datarate optimisation (0: off, 1: on, 2: auto)
       bool m_legacy_sf56;           ///< SX127x frame format at SF5 and SF6
+      bool m_invert_iq;             ///< the input is mirrored. Everything after copying the input works on the mirrored one, also CFO and tags
       uint8_t m_fine_sync_left = 0; ///< fine-synchronisation symbols still to skip in this frame
       bool m_li_frame = false;      ///< the current frame is an implicit header frame with long interleaving
       float off_by_one_id; ///< Indicate that the network identifiers where off by one and corrected (float used as saved in a float32 bin file)
@@ -176,6 +177,17 @@ namespace gr
       bool use_ldro(uint8_t ldro_mode) const;
 
       /**
+         *   \brief  Copy input samples, mirrored with m_invert_iq
+         */
+      void copy_input(gr_complex *dst, const gr_complex *src, uint32_t n) const;
+
+      /**
+         *   \brief  SFO for a CFO of one bin, as both come from the same crystal. Mirroring the signal changes the sign
+         *           of the CFO, but not of the SFO.
+         */
+      float sfo_per_cfo() const;
+
+      /**
           *  \brief  Handles reception of the noise estimate
           */
       void noise_est_handler(pmt::pmt_t noise_est);
@@ -197,7 +209,7 @@ namespace gr
       float determine_snr(const gr_complex *samples);
 
     public:
-      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56);
+      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56, bool invert_iq);
       ~frame_sync_impl();
 
       // Where all the action really happens

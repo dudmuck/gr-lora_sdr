@@ -73,6 +73,11 @@ parameters:
     dtype: bool
     default: 'False'
     hide: part
+-   id: invert_iq
+    label: Inverted IQ
+    dtype: bool
+    default: 'False'
+    hide: part
 
 inputs:
 -   label: in
@@ -94,7 +99,7 @@ templates:
     make: "lora_sdr.lora_sdr_lora_rx( bw=${ bw }, cr=${ cr }, has_crc=${ has_crc},
      impl_head=${ impl_head }, pay_len=${ pay_len }, samp_rate=${samp_rate },
       sf=${ sf }, sync_word=${sync_word}, soft_decoding=${ soft_decoding }, ldro_mode=${ldro}, print_rx=${print_rx},
-      legacy_sf56=${legacy_sf56})"
+      legacy_sf56=${legacy_sf56}, invert_iq=${invert_iq})"
 asserts:
 - ${ (samp_rate/bw).is_integer()}
 
@@ -114,6 +119,7 @@ documentation: |-
         - Sync word: Sync word to use (default 0x12 for private networks and 0x34 for LoRaWAN). Can be given as [0x12] (or directly the two modulated values [8,16])
         - Print info: Print received payload/header in the terminal
         - SX127x SF6 format: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx. Only with implicit header and coding rates 4/4 to 4/8
+        - Inverted IQ: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
     Inputs:
         - in: Stream of complex samples
     Outputs

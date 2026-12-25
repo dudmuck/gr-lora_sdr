@@ -3,6 +3,7 @@
 #endif
 
 #include "modulate_impl.h"
+#include <volk/volk.h>
 
 namespace gr
 {
@@ -10,14 +11,14 @@ namespace gr
     {
 
         modulate::sptr
-        modulate::make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56)
+        modulate::make(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
         {
-            return gnuradio::get_initial_sptr(new modulate_impl(sf, samp_rate, bw, sync_words, frame_zero_padd, preamble_len, legacy_sf56));
+            return gnuradio::get_initial_sptr(new modulate_impl(sf, samp_rate, bw, sync_words, frame_zero_padd, preamble_len, legacy_sf56, invert_iq));
         }
         /*
      * The private constructor
      */
-        modulate_impl::modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56)
+        modulate_impl::modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
             : gr::block("modulate",
                         gr::io_signature::make(1, 1, sizeof(uint32_t)),
                         gr::io_signature::make(1, 1, sizeof(gr_complex)))
@@ -48,6 +49,7 @@ namespace gr
             }
             m_preamb_len = preamble_len;
             m_legacy_sf56 = legacy_sf56;
+            m_invert_iq = invert_iq;
             m_fine_sync_symbols = fine_sync_symbols(m_sf, m_legacy_sf56);
             samp_cnt = -1;
             preamb_samp_cnt = 0;
@@ -243,6 +245,8 @@ namespace gr
             }
             // if (nitems_to_process)
             //     std::cout << ninput_items[0] << " " << nitems_to_process << " " << output_offset << " " << noutput_items << std::endl;
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(out, out, output_offset);
             consume_each(nitems_to_process);
             return output_offset;
         }

@@ -37,6 +37,7 @@ namespace gr {
 
         uint16_t m_preamb_len; ///< number of upchirps in the preamble
         bool m_legacy_sf56; ///< SX127x frame format at SF5 and SF6
+        bool m_invert_iq; ///< mirror the output
         uint8_t m_fine_sync_symbols; ///< number of fine-synchronisation symbols after the SFD
         int32_t samp_cnt; ///< counter of the number of lora samples sent
         int32_t preamb_samp_cnt; ///< counter of the number of preamble symbols output
@@ -48,7 +49,7 @@ namespace gr {
         tag_t m_framelen_tag;
 
      public:
-      modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamb_len, bool legacy_sf56);
+      modulate_impl(uint8_t sf, uint32_t samp_rate, uint32_t bw, std::vector<uint16_t> sync_words, uint32_t frame_zero_padd, uint16_t preamb_len, bool legacy_sf56, bool invert_iq);
       ~modulate_impl();
 
       void set_sf(uint8_t sf);

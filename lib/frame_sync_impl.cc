@@ -14,21 +14,22 @@ namespace gr
     {
 
         frame_sync::sptr
-        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56)
+        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
         {
-            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56));
+            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56, invert_iq));
         }
 
         /*
          * The private constructor
          */
-        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56)
+        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
             : gr::block("frame_sync",
                         gr::io_signature::make(1, 1, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
         {
             m_state = DETECT;
             m_legacy_sf56 = legacy_sf56;
+            m_invert_iq = invert_iq;
             m_center_freq = center_freq;
             m_bw = bandwidth;
             m_sf = sf;
@@ -438,6 +439,20 @@ namespace gr
             return ldro_mode == AUTO ? (float)(1u << m_sf) * 1e3 / m_bw > LDRO_MAX_DURATION_MS : ldro_mode;
         }
 
+        void frame_sync_impl::copy_input(gr_complex *dst, const gr_complex *src, uint32_t n) const
+        {
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(dst, src, n);
+            else
+                memcpy(dst, src, n * sizeof(gr_complex));
+        }
+
+        float frame_sync_impl::sfo_per_cfo() const
+        {
+            const float sfo = (float)m_bw / m_center_freq;
+            return m_invert_iq ? -sfo : sfo;
+        }
+
         void frame_sync_impl::set_sync_words()
         {
             m_sync_words = sync_word_symbols(m_sync_word_param, m_sf);
@@ -526,6 +541,8 @@ namespace gr
             // downsampling
             for (uint32_t ii = 0; ii < m_number_of_bins; ii++)
                 in_down[ii] = in[(int)(m_os_factor / 2 + m_os_factor * ii - my_roundf(m_sto_frac * m_os_factor))];
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(&in_down[0], &in_down[0], m_number_of_bins);
 
             switch (m_state)
             {
@@ -540,14 +557,14 @@ namespace gr
 
                     preamb_up_vals[symbol_cnt] = bin_idx_new;
                     memcpy(&preamble_raw[m_number_of_bins * symbol_cnt], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                    memcpy(&preamble_raw_up[m_samples_per_symbol * symbol_cnt], &in[(int)(m_os_factor / 2)], m_samples_per_symbol * sizeof(gr_complex));
+                    copy_input(&preamble_raw_up[m_samples_per_symbol * symbol_cnt], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
 
                     symbol_cnt++;
                 }
                 else
                 {
                     memcpy(&preamble_raw[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                    memcpy(&preamble_raw_up[0], &in[(int)(m_os_factor / 2)], m_samples_per_symbol * sizeof(gr_complex));
+                    copy_input(&preamble_raw_up[0], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
 
                     symbol_cnt = 1;
                 }
@@ -560,7 +577,7 @@ namespace gr
                     cfo_frac_sto_frac_est = false;
                     up_val = 0;
                     k_hat = most_frequent(&preamb_up_vals[0], preamb_up_vals.size());
-                    memcpy(&net_id_samp[0], &in[int(0.75 * m_samples_per_symbol - k_hat * m_os_factor)], sizeof(gr_complex) * 0.25 * m_samples_per_symbol);
+                    copy_input(&net_id_samp[0], &in[int(0.75 * m_samples_per_symbol - k_hat * m_os_factor)], 0.25 * m_samples_per_symbol);
 
                     // perform the coarse synchronization
                     items_to_consume = m_os_factor * ((int)(m_number_of_bins - k_hat));
@@ -597,22 +614,22 @@ namespace gr
                     { // look for additional upchirps. Won't work if network identifier 1 equals 2^sf-1, 0 or 1!
                         if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
                             up_val = bin_idx > 1 ? -1 : bin_idx;
-                        memcpy(&net_id_samp[0], &in[(int)0.75 * m_samples_per_symbol], sizeof(gr_complex) * 0.25 * m_samples_per_symbol);
+                        copy_input(&net_id_samp[0], &in[(int)0.75 * m_samples_per_symbol], 0.25 * m_samples_per_symbol);
                         if (additional_upchirps >= 3)
                         {
                             std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
-                            memcpy(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + 3)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol * sizeof(gr_complex));
+                            copy_input(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + 3)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol);
                         }
                         else
                         {
-                            memcpy(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + additional_upchirps)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol * sizeof(gr_complex));
+                            copy_input(&preamble_raw_up[m_samples_per_symbol * (m_n_up_req + additional_upchirps)], &in[(int)(m_os_factor / 2) + k_hat * m_os_factor], m_samples_per_symbol);
                             additional_upchirps++;
                         }
                     }
                     else
                     { // network identifier 1 correct or off by one
                         symbol_cnt = NET_ID2;
-                        memcpy(&net_id_samp[0.25 * m_samples_per_symbol], &in[0], sizeof(gr_complex) * m_samples_per_symbol);
+                        copy_input(&net_id_samp[0.25 * m_samples_per_symbol], &in[0], m_samples_per_symbol);
                         net_ids[0] = bin_idx;
                     }
                     break;
@@ -621,31 +638,31 @@ namespace gr
                 {
 
                     symbol_cnt = DOWNCHIRP1;
-                    memcpy(&net_id_samp[1.25 * m_samples_per_symbol], &in[0], sizeof(gr_complex) * (m_number_of_bins + 1) * m_os_factor);
+                    copy_input(&net_id_samp[1.25 * m_samples_per_symbol], &in[0], (m_number_of_bins + 1) * m_os_factor);
                     net_ids[1] = bin_idx;
 
                     break;
                 }
                 case DOWNCHIRP1:
                 {
-                    memcpy(&net_id_samp[2.25 * m_samples_per_symbol], &in[0], sizeof(gr_complex) * 0.25 * m_samples_per_symbol);
+                    copy_input(&net_id_samp[2.25 * m_samples_per_symbol], &in[0], 0.25 * m_samples_per_symbol);
                     symbol_cnt = DOWNCHIRP2;
                     break;
                 }
                 case DOWNCHIRP2:
                 {
                     down_val = get_symbol_val(&symb_corr[0], &m_upchirp[0]);
-                    memcpy(&additional_symbol_samp[0], &in[0], sizeof(gr_complex) * m_samples_per_symbol);
+                    copy_input(&additional_symbol_samp[0], &in[0], m_samples_per_symbol);
                     symbol_cnt = QUARTER_DOWN;
                     break;
                 }
                 case QUARTER_DOWN:
                 {
-                    memcpy(&additional_symbol_samp[m_samples_per_symbol], &in[0], sizeof(gr_complex) * m_samples_per_symbol);
+                    copy_input(&additional_symbol_samp[m_samples_per_symbol], &in[0], m_samples_per_symbol);
                     // The CFO moves upchirps and downchirps in the same direction, the STO in opposite ones.
                     const int down = (uint32_t)down_val < m_number_of_bins / 2 ? down_val : down_val - (int)m_number_of_bins;
                     // The clock offset changes the STO in the 4 symbols between the two values.
-                    const float sto_drift = 4 * (down / 2.0f + m_cfo_frac) * m_bw / m_center_freq;
+                    const float sto_drift = 4 * (down / 2.0f + m_cfo_frac) * sfo_per_cfo();
                     m_cfo_int = my_roundf((down + up_val + sto_drift) / 2);
 
                     // correct STOint and CFOint in the preamble upchirps
@@ -662,7 +679,7 @@ namespace gr
 
                     // correct SFO in the preamble upchirps
 
-                    sfo_hat = float((m_cfo_int + m_cfo_frac) * m_bw) / m_center_freq;
+                    sfo_hat = (m_cfo_int + m_cfo_frac) * sfo_per_cfo();
                     double clk_off = sfo_hat / m_number_of_bins;
                     double fs = m_bw;
                     double fs_p = m_bw * (1 - clk_off);
@@ -894,7 +911,7 @@ namespace gr
                                 snr_est2 += determine_snr(&preamble_upchirps[i * m_number_of_bins]);
                             }
                             snr_est2 /= up_symb_to_use;
-                            float cfo_log = m_cfo_int + m_cfo_frac;
+                            float cfo_log = (m_cfo_int + m_cfo_frac) * (m_invert_iq ? -1 : 1);
                             float sto_log = k_hat - m_cfo_int + m_sto_frac;
                             float srn_log = snr_est;
                             float sfo_log = sfo_hat;

@@ -50,8 +50,11 @@ namespace gr {
        *        symbols, and a first block at reduced rate. SX127x only have SF6, with implicit
        *        header and without long interleaving. The default is the format of SX126x, SX128x,
        *        LR11xx and LR20xx. No effect from SF7 on.
+       * \param invert_iq the spectrum of the signal is mirrored, i.e. its preamble consists of downchirps:
+       *        transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is
+       *        the one set to standard IQ.
        */
-      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false);
+      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false, bool invert_iq = false);
     };
 
   } // namespace lora_sdr
