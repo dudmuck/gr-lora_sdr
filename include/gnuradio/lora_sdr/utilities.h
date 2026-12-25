@@ -1,6 +1,7 @@
 #ifndef UTILITIES_H
 #define UTILITIES_H
 
+#include <cmath>
 #include <cstdint>
 #include <string.h>
 #include <iomanip>
@@ -45,6 +46,18 @@ namespace gr {
             ENABLE,
             AUTO
         };
+        /**
+         *  \brief  Whether AUTO uses the low datarate optimisation: if a symbol lasts more than LDRO_MAX_DURATION_MS,
+         *          and at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz. The latter are the bandwidths of the SX128x,
+         *          for which the drivers of the LR20xx recommend it.
+         */
+        inline bool auto_ldro(uint8_t sf, uint32_t bw)
+        {
+            for (double bw_sx128x : {203125.0, 406250.0, 812500.0})
+                if (sf >= 11 && std::abs(bw / bw_sx128x - 1) < 0.01) // e.g. 812 kHz is fine too
+                    return true;
+            return (float)(1u << sf) * 1e3 / bw > LDRO_MAX_DURATION_MS;
+        }
         /**
          *  \brief  return the modulus a%b between 0 and (b-1)
          */

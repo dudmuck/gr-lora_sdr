@@ -4,6 +4,7 @@
     - _header_ has a new optional parameter `sf`, needed for long interleaving with an explicit header. _hamming\_enc_ and _interleaver_ have a new optional parameter `impl_head`, needed for long interleaving with an implicit header
     - Verified on frames of an SX1280 (SF5 to SF8), and in both directions with an SX1262, an LR1110 and an LR2021 (SF7 to SF12)
 - Add inverted IQ, selected with `invert_iq` of _lora\_tx_, _lora\_rx_, _modulate_ and _frame\_sync_. The LR20xx needs it at 203, 406 and 812 kHz, where it mirrors the spectrum with its standard setting
+- The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header
     - The previous format, the one of the SX127x at SF6, needs the new option `legacy_sf56` of _lora\_tx_, _lora\_rx_, _modulate_, _frame\_sync_, _hamming\_enc_ and _interleaver_

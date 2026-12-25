@@ -30,7 +30,7 @@ namespace gr
       m_bw = bw;
       m_ldro_mode = ldro;
       if (ldro == AUTO){
-        m_ldro = (float)(1u<<sf)*1e3/bw > LDRO_MAX_DURATION_MS;
+        m_ldro = auto_ldro(sf, bw);
       } 
       else
       {
@@ -103,8 +103,7 @@ namespace gr
     void interleaver_impl::set_sf(uint8_t sf){
       m_sf = sf;
       if (m_ldro_mode == AUTO){
-        //m_ldro = (float)(1u<<sf)*1e3/bw > LDRO_MAX_DURATION_MS;
-        m_ldro = (float)(1u<<m_sf)*1e3/m_bw > LDRO_MAX_DURATION_MS;
+        m_ldro = auto_ldro(m_sf, m_bw);
       }
       else {
         m_ldro = m_ldro_mode;
@@ -143,8 +142,7 @@ namespace gr
           // std::cout<<"New bw Interleaver "<< static_cast<int>(m_bw) <<std::endl;
       }
       if (m_ldro_mode == AUTO){
-        //m_ldro = (float)(1u<<sf)*1e3/bw > LDRO_MAX_DURATION_MS;
-        m_ldro = (float)(1u<<m_sf)*1e3/m_bw > LDRO_MAX_DURATION_MS;
+        m_ldro = auto_ldro(m_sf, m_bw);
       }
       else {
         m_ldro = m_ldro_mode;

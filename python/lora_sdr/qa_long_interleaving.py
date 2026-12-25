@@ -125,7 +125,7 @@ class LoraTestCase(gr_unittest.TestCase):
     """Transmit and receive chains for the tests."""
 
     def _encode(self, payload, n_symbols, sf, cr, impl_head=True, has_crc=False, ldro=False,
-                legacy_sf56=False):
+                legacy_sf56=False, bw=BW):
         """payload hex -> symbol values through whitening ... gray_demap"""
         tb = gr.top_block()
         burst = _Burst([payload])
@@ -134,7 +134,7 @@ class LoraTestCase(gr_unittest.TestCase):
         tb.msg_connect((burst, "out"), (whitening, "msg"))
         tb.connect(whitening, lora_sdr.header(impl_head, has_crc, cr, sf), lora_sdr.add_crc(has_crc),
                    lora_sdr.hamming_enc(cr, sf, impl_head, legacy_sf56),
-                   lora_sdr.interleaver(cr, sf, ldro, BW, impl_head, legacy_sf56),
+                   lora_sdr.interleaver(cr, sf, ldro, bw, impl_head, legacy_sf56),
                    lora_sdr.gray_demap(sf), sink)
         tb.start()
         deadline = time.time() + 5

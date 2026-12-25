@@ -436,7 +436,7 @@ namespace gr
 
         bool frame_sync_impl::use_ldro(uint8_t ldro_mode) const
         {
-            return ldro_mode == AUTO ? (float)(1u << m_sf) * 1e3 / m_bw > LDRO_MAX_DURATION_MS : ldro_mode;
+            return ldro_mode == AUTO ? auto_ldro(m_sf, m_bw) : ldro_mode;
         }
 
         void frame_sync_impl::copy_input(gr_complex *dst, const gr_complex *src, uint32_t n) const

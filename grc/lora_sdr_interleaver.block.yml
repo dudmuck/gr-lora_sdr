@@ -54,7 +54,7 @@ documentation: |-
         Parameters:
             CR: coding rate: 0 to 4 for 4/4 to 4/8, 5 to 7 for 4/5, 4/6 and 4/8 with long interleaving
             SF: spreading factor
-            LDRO: Use of low datarate optimisation mode (Auto: enabled for symbols durations > 16ms)
+            LDRO: Use of low datarate optimisation mode (Auto: enabled for symbols durations > 16ms, and at SF11 and SF12 with a bandwidth of 203, 406 or 812 kHz)
             impl_head: implicit header mode, only used with long interleaving
             legacy_sf56: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx (implicit header only)
 
