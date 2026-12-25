@@ -631,10 +631,11 @@ namespace gr
                 {
                 case NET_ID1:
                 {
-                    if (bin_idx == 0 || bin_idx == 1 || (uint32_t)bin_idx == m_number_of_bins - 1)
-                    { // look for additional upchirps. Won't work if network identifier 1 equals 2^sf-1, 0 or 1!
+                    const int up_off = symbol_distance(0, bin_idx);
+                    if (bin_idx != -1 && abs(up_off) <= 2)
+                    { // look for additional upchirps, two off when the carrier drifts. Won't work if network identifier 1 is that close to 0!
                         if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
-                            up_val = bin_idx > 1 ? -1 : bin_idx;
+                            up_val = up_off;
                         copy_input(&net_id_samp[0], &in[m_samples_per_symbol * 3 / 4], m_samples_per_symbol / 4);
                         if (additional_upchirps >= 3)
                             std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
