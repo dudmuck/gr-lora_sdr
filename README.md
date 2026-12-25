@@ -44,6 +44,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Verification of payload CRC
 	- Verification of explicit header checksum
 	- Low datarate optimisation mode 
+	- Bandwidths of 203.125, 406.25 and 812.5 kHz, and inverted IQ***
 	- Utilisation of soft-decision decoding for improved performances
 
 \* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56`. The two formats are not compatible. Verified in both directions, with payloads up to 255 bytes and low datarate optimisation:
@@ -60,6 +61,10 @@ With an SX1272 at SF6, use sync words with both digits between 1 and 7, such as 
 - SX1280 (ExpressLRS 2.4 GHz, 812.5 kHz, implicit header, no CRC), receiving only: 4/6LI at SF5 and 4/8LI at SF5 to SF8, with 8- and 13-byte payloads.
 
 With an implicit header at SF12, the SX1262 we tested read the first payload symbol without correcting the carrier frequency offset. When the signal was 3.5 kHz or more too low, it lost some 4/5LI and 4/6LI packets, depending on their contents. The LR1110 and LR2021 received the same signals without loss, and an explicit header avoids the problem because the header block has a 4/8 code.
+
+\*** With its standard IQ setting, the LR2021 mirrors the spectrum at 203, 406 and 812 kHz, but not at 250, 500 and 1000 kHz. Use `invert_iq` to exchange packets with it at 203, 406 and 812 kHz, or set the transceiver to inverted IQ. At SF11 and SF12, these three bandwidths need low datarate optimisation, which the automatic mode switches on. Verified with an LR2021 at 915 MHz in both directions:
+- 812.5 and 1000 kHz: SF5 to SF12 with coding rates 1 to 7 and an explicit header, and one coding rate per spreading factor with an implicit header; payloads of 13 bytes, and of 253 bytes at SF5, SF7 and SF12
+- 203.125, 250, 406.25 and 500 kHz: SF5, SF7 and SF12 with coding rates 1 and 7 and an explicit header, payloads of 13 bytes
 
 ## Reference
 ### Original publication
