@@ -1,3 +1,5 @@
+# Unreleased
+- Fix _frame\_sync_ missing frames when it looks for the preamble with windows that begin in the middle of an up-chirp. In a simulation at SF7, 0 dB SNR and random offsets, 14 of 1000 frames were lost, now less than 1
 # v0.5.8
 - Add option to ignore sync words checks and print the received values
 # v0.5.7
