@@ -341,6 +341,21 @@ namespace gr
             return sig_en ? (std::distance(std::begin(fft_mag), std::max_element(std::begin(fft_mag), std::end(fft_mag)))) : -1;
         }
 
+        int frame_sync_impl::merge_split_peak(int peak) const
+        {
+            if (peak < 0)
+                return peak;
+
+            const auto power = [this](int bin) {
+                const kiss_fft_cpx &x = cx_out[mod(bin, m_number_of_bins)];
+                return x.r * x.r + x.i * x.i;
+            };
+            for (int step : {-1, 1})
+                if (power(peak + 2 * step) > power(peak) / 2)
+                    return mod(peak + step, m_number_of_bins);
+            return peak;
+        }
+
         float frame_sync_impl::determine_energy(const gr_complex *samples, int length = 1)
         {
             volk::vector<float> magsq_chirp(m_number_of_bins * length);
@@ -548,7 +563,7 @@ namespace gr
             {
             case DETECT:
             {
-                bin_idx_new = get_symbol_val(&in_down[0], &m_downchirp[0]);
+                bin_idx_new = merge_split_peak(get_symbol_val(&in_down[0], &m_downchirp[0]));
 
                 if (abs(mod(abs(bin_idx_new - bin_idx) + 1, m_number_of_bins) - 1) <= 1 && bin_idx_new != -1) // look for consecutive reference upchirps(with a margin of ±1)
                 {

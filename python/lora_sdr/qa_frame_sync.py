@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""Carrier frequency offset estimated by frame_sync, from which it also takes the clock offset."""
+"""Detection of frames at any time and carrier frequency offset by frame_sync, and the offsets and SNR it estimates."""
 
 import time
 
@@ -38,42 +38,74 @@ class qa_frame_sync(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
+    def _receive(self, frames, sf, snr=None, **kwargs):
+        """Payload bytes, frame information of the headers and logged values of a receiver for 8 preamble symbols. All
+        frames in one flowgraph, as GNU Radio doesn't free the buffers of a receiver and their number is limited."""
+        samples = np.concatenate(frames)
+        if snr is not None:
+            rng = np.random.default_rng(1)
+            noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
+            samples = samples + noise * np.sqrt(0.5 * 10 ** (-snr / 10))
+        src = blocks.vector_source_c(samples.astype(np.complex64), False)
+        rx = lora_sdr.lora_sdr_lora_rx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=OS * BW, sf=sf, ldro_mode=0,
+                                       print_rx=[False, False], **kwargs)
+        sink, symbols, log = blocks.vector_sink_b(), blocks.vector_sink_c(), blocks.vector_sink_f()
+        rx.connect(rx.lora_sdr_frame_sync_0, symbols)
+        rx.connect((rx.lora_sdr_frame_sync_0, 1), log)
+        tb = gr.top_block()
+        tb.connect(src, rx, sink)
+        tb.run()
+        info = [pmt.to_python(tag.value) for tag in symbols.tags() if pmt.symbol_to_string(tag.key) == "frame_info"]
+        return bytes(sink.data()), [i for i in info if i["is_header"]], np.array(log.data()).reshape(-1, 5)
+
     def _check_offsets(self, invert_iq):
         """The estimate doesn't depend on the time offset. One bin at SF5 and 812.5 kHz is 28 ppm of clock offset at
         915 MHz, which is too much for the end of a long frame."""
         sf, center_freq, payload = 5, 915000000, "LoRa! " * 42
         frame = self._frame(payload, sf)
+        pad = np.zeros(20 * OS << sf)
+        offsets = range(0, OS * STEPS, 2)
         for cfo in (-0.25, 0, 0.6):  # in bins, before mirroring
             # The sender derives both frequencies from one crystal. Mirroring the spectrum changes the sign of the
             # carrier offset only.
             ppm = cfo * BW / (1 << sf) / center_freq * (-1 if invert_iq else 1)
             t = np.arange(int(len(frame) / STEPS / (1 + ppm)) - 2)
-            for offset in range(0, OS * STEPS, 2):
+            frames = [pad]
+            for offset in offsets:
+                samples = np.interp(t * (1 + ppm) * STEPS + offset, np.arange(len(frame)), frame)
+                samples = samples * np.exp(2j * np.pi * cfo / (OS << sf) * t)
+                frames += [samples.conj() if invert_iq else samples, pad]
+            data, info, _ = self._receive(frames, sf, center_freq=center_freq, invert_iq=invert_iq)
+            self.assertEqual(len(info), len(offsets))
+            for i, offset in enumerate(offsets):
                 with self.subTest(cfo=cfo, offset=offset / (OS * STEPS)):
-                    samples = np.interp(t * (1 + ppm) * STEPS + offset, np.arange(len(frame)), frame)
-                    samples *= np.exp(2j * np.pi * cfo / (OS << sf) * t)
-                    if invert_iq:
-                        samples = samples.conj()
-                    pad = np.zeros(20 * OS << sf)
-                    src = blocks.vector_source_c(np.concatenate((pad, samples, pad)).astype(np.complex64).tolist(), False)
-                    rx = lora_sdr.lora_sdr_lora_rx(center_freq=center_freq, bw=BW, cr=1, has_crc=True, impl_head=False,
-                                                   samp_rate=OS * BW, sf=sf, ldro_mode=0, print_rx=[False, False],
-                                                   invert_iq=invert_iq)
-                    sink, symbols = blocks.vector_sink_b(), blocks.vector_sink_c()
-                    rx.connect(rx.lora_sdr_frame_sync_0, symbols)
-                    tb = gr.top_block()
-                    tb.connect(src, rx, sink)
-                    tb.run()
-                    info = [pmt.to_python(tag.value) for tag in symbols.tags()
-                            if pmt.symbol_to_string(tag.key) == "frame_info"]
-                    self.assertAlmostEqual(info[0]["cfo_int"] + info[0]["cfo_frac"], cfo, delta=0.1)
-                    self.assertEqual(bytes(sink.data()).decode(errors="replace"), payload)
+                    self.assertAlmostEqual(info[i]["cfo_int"] + info[i]["cfo_frac"], cfo, delta=0.1)
+                    self.assertEqual(data[i * len(payload):(i + 1) * len(payload)].decode(errors="replace"), payload)
 
     def test_001_carrier_and_time_offsets(self):
         self._check_offsets(False)
 
     def test_002_carrier_and_time_offsets_inverted_iq(self):
         self._check_offsets(True)
+
+    def test_003_window_in_the_middle_of_a_chirp(self):
+        """The receiver starts looking for a preamble at any time. With a window that begins in the middle of a chirp and
+        some fractional offsets, the two halves cancel each other in the right bin and are the highest in both next to it."""
+        sf, payload = 7, b"LoRa!"
+        samples_per_symbol = OS << sf
+        frame = self._frame(payload.decode(), sf)
+        offsets = range(0, OS * STEPS, 2)
+        for cfo in np.arange(-0.5, 0.5, 0.125):  # in bins
+            with self.subTest(cfo=cfo):
+                frames = [np.zeros(20 * samples_per_symbol + samples_per_symbol // 2)]
+                for offset in offsets:
+                    samples = frame[offset::STEPS]
+                    samples = samples * np.exp(2j * np.pi * cfo / samples_per_symbol * np.arange(len(samples)))
+                    # After a frame, the windows are a quarter of a symbol after the start of its preamble symbols.
+                    symbols = len(samples) // samples_per_symbol + 20
+                    frames += [samples, np.zeros(symbols * samples_per_symbol + 3 * samples_per_symbol // 4 - len(samples))]
+                data, _, _ = self._receive(frames, sf, snr=10)
+                self.assertEqual(data.count(payload), len(offsets))
 
 
 if __name__ == "__main__":

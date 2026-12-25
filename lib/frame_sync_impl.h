@@ -154,7 +154,16 @@ namespace gr
           *          The reference chirp to use to dechirp the lora symbol.
           */
       uint32_t get_symbol_val(const gr_complex *samples, gr_complex *ref_chirp);
-      
+
+      /**
+          *  \brief  A window that starts in the middle of an upchirp contains the halves of two. At some fractional offsets
+          *          these cancel each other in the right bin, and the highest one is any of its two neighbours. Returns
+          *          the bin in the middle in this case, otherwise the given one. Uses the FFT of the last get_symbol_val().
+          *
+          *  \param  peak
+          *          The value get_symbol_val() returned
+          */
+      int merge_split_peak(int peak) const;
 
       /**
           *  \brief  Determine the energy of a symbol.
