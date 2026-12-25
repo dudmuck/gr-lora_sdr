@@ -1,0 +1,134 @@
+id: lora_rx_multi_sf
+label: LoRa Rx Multi-SF
+category: '[LoRa_RX]'
+flags: [python]
+
+parameters:
+-   id: samp_rate
+    label: Input sampling rate
+    dtype: int
+    default: '500000'
+    hide: none
+-   id: center_freq
+    label: Center frequency
+    dtype: real
+    default: '868100000'
+    hide: none
+-   id: bw
+    label: Bandwidth
+    dtype: int
+    default: '125000'
+    hide: none
+-   id: sfs
+    label: Spreading factors
+    dtype: raw
+    default: '[5, 6, 7, 8, 9, 10, 11, 12]'
+    hide: none
+-   id: impl_head
+    label: Implicit header
+    dtype: enum
+    options: ['True','False']
+    option_labels: ['Yes','No']
+    default: 'False'
+    hide: none
+-   id: cr
+    label: Coding rate
+    dtype: enum
+    options: ['0','1','2','3','4','5','6','7']
+    option_labels: ['4/4','4/5','4/6','4/7','4/8','4/5 LI','4/6 LI','4/8 LI']
+    default: '1'
+    hide: ${ 'none' if str(impl_head) == "True" else 'all' }
+-   id: has_crc
+    label: CRC presence
+    dtype: enum
+    options: ['True','False']
+    option_labels: ['Yes','No']
+    default: 'True'
+    hide: ${ 'none' if str(impl_head) == "True" else 'all' }
+-   id: pay_len
+    label: Payload length
+    dtype: int
+    default: '255'
+    hide: ${ 'none' if str(impl_head) == "True" else 'all' }
+-   id: soft_decoding
+    label: Use soft-decision decoding
+    dtype: enum
+    options: ['True','False']
+    option_labels: ['Yes','No']
+    default: 'True'
+-   id: ldro
+    label: LDRO
+    dtype: enum
+    options: ['0','1','2']
+    option_labels: ['Disable','Enable','Auto']
+    default: '2'
+-   id: sync_word
+    label: Sync word
+    hide: part
+    default: '[0x12]'
+-   id: print_rx
+    label: Print frames
+    dtype: bool
+    default: 'True'
+-   id: legacy_sf56
+    label: SX127x SF6 format
+    dtype: bool
+    default: 'False'
+    hide: part
+-   id: invert_iq
+    label: Inverted IQ
+    dtype: bool
+    default: 'False'
+    hide: part
+
+inputs:
+-   label: in
+    dtype: complex
+    vlen: 1
+
+outputs:
+-   label: out
+    domain: message
+    dtype: message
+    optional: true
+-   label: pdu
+    domain: message
+    dtype: message
+    optional: true
+
+templates:
+    imports: 'import gnuradio.lora_sdr as lora_sdr'
+    make: "lora_sdr.lora_sdr_lora_rx_multi_sf( center_freq=int(${ center_freq }), bw=${ bw }, cr=${ cr }, has_crc=${ has_crc},
+     impl_head=${ impl_head }, pay_len=${ pay_len }, samp_rate=${samp_rate },
+      sfs=${ sfs }, sync_word=${sync_word}, soft_decoding=${ soft_decoding }, ldro_mode=${ldro}, print_rx=${print_rx},
+      legacy_sf56=${legacy_sf56}, invert_iq=${invert_iq})"
+asserts:
+- ${ (samp_rate/bw).is_integer()}
+- ${ len(sfs) > 0 and len(set(sfs)) == len(sfs) and all(5 <= sf <= 12 for sf in sfs) }
+
+documentation: |-
+    Complete LoRa receiver for several spreading factors
+    Hierarchical block containing a complete LoRa receiver for each spreading factor in the list. It receives a frame without knowing its spreading factor in advance, and frames with different spreading factors can overlap in time.
+
+    Parameters:
+        - Input sampling rate: Input sampling rate (Should be an integer multiple of Bandwidth)
+        - Center frequency: RF center frequency of the LoRa signal in Hz, used to get the clock offset from the carrier frequency offset
+        - Bandwidth: bandwidth of the LoRa signal
+        - Spreading factors: list of the spreading factors to receive. Each one takes CPU time, so leave out those you don't need
+        - Implicit header: Use implicit header mode, else use explicit
+        - Coding rate: coding rate to use, LI: with long interleaving (only for implicit mode)
+        - CRC presence: Payload contains a CRC (only for implicit mode)
+        - Payload length: Length of the payload in bytes (only for implicit mode)
+        - Use soft-decision decoding: Use soft-decision decoding
+        - Sync word: Sync word to use (default 0x12 for private networks and 0x34 for LoRaWAN). Can be given as [0x12] (or directly the two modulated values [8,16])
+        - Print frames: Print spreading factor, coding rate, CRC result and payload of each frame in the terminal
+        - SX127x SF6 format: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx. Only with implicit header and coding rates 4/4 to 4/8
+        - Inverted IQ: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
+    Inputs:
+        - in: Stream of complex samples
+    Outputs
+        - (optional) out(msg): Message containing the received payload
+        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid
+
+
+file_format: 1

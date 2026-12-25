@@ -24,6 +24,7 @@ GR_PYTHON_INSTALL(
     __init__.py
     lora_sdr_lora_tx.py
     lora_sdr_lora_rx.py
+    lora_sdr_lora_rx_multi_sf.py
     DESTINATION ${GR_PYTHON_DIR}/gnuradio/lora_sdr
 )
 
@@ -48,3 +49,4 @@ GR_ADD_TEST(qa_sf5_sf6 ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnu
 GR_ADD_TEST(qa_crc ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_crc.py)
 GR_ADD_TEST(qa_frame_sync ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_frame_sync.py)
 GR_ADD_TEST(qa_wide_bandwidths ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_wide_bandwidths.py)
+GR_ADD_TEST(qa_multi_sf ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_multi_sf.py)

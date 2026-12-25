@@ -1,0 +1,73 @@
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import pmt
+from gnuradio import blocks, gr
+
+from .lora_sdr_lora_rx import lora_sdr_lora_rx
+
+CODING_RATES = ("4/4", "4/5", "4/6", "4/7", "4/8", "4/5 LI", "4/6 LI", "4/8 LI")
+
+
+class _frame_printer(gr.basic_block):
+    """Prints one line per received frame."""
+
+    def __init__(self):
+        gr.basic_block.__init__(self, "frame_printer", in_sig=None, out_sig=None)
+        self.message_port_register_in(pmt.intern("pdu"))
+        self.set_msg_handler(pmt.intern("pdu"), self._print)
+
+    def _print(self, pdu):
+        info, payload = pmt.to_python(pmt.car(pdu)), bytes(pmt.u8vector_elements(pmt.cdr(pdu)))
+        crc = "no CRC" if "crc_valid" not in info else "CRC valid" if info["crc_valid"] else "CRC invalid"
+        print(f"SF{info['sf']}, CR {CODING_RATES[info['cr']]}, {crc}: {payload}", flush=True)
+
+
+class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
+    """Receives frames of several spreading factors, without knowing in advance which one comes next.
+
+    Contains a complete receiver for each spreading factor in sfs. They work independently, so frames with different
+    spreading factors can overlap in time. All other parameters are those of lora_sdr_lora_rx, and apply to every
+    spreading factor.
+
+    Message ports:
+        out: the payload, like lora_sdr_lora_rx
+        pdu: the payload as a PDU, with a dictionary that contains sf, cr, pay_len, crc and, if the frame has a CRC, crc_valid
+    """
+
+    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,
+                 sfs=(5, 6, 7, 8, 9, 10, 11, 12), sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=True,
+                 legacy_sf56=False, invert_iq=False):
+        gr.hier_block2.__init__(
+            self, "lora_sdr_lora_rx_multi_sf",
+            gr.io_signature(1, 1, gr.sizeof_gr_complex),
+            gr.io_signature(0, 0, 0),
+        )
+        self.sfs = list(sfs)
+        if not self.sfs or len(set(self.sfs)) != len(self.sfs) or not set(self.sfs) <= set(range(5, 13)):
+            raise ValueError("sfs needs one or more different spreading factors from 5 to 12")
+
+        self.message_port_register_hier_out("out")
+        self.message_port_register_hier_out("pdu")
+
+        # frame_sync needs a whole symbol at a time. With a buffer of our own, the block in front doesn't need a larger one.
+        self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
+        # The port is needed: without it, the call has no effect on a block with any number of outputs.
+        self.input_buffer.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
+        self.connect(self, self.input_buffer)
+
+        self.receivers = {}
+        for sf in self.sfs:
+            rx = lora_sdr_lora_rx(center_freq=center_freq, bw=bw, cr=cr, has_crc=has_crc, impl_head=impl_head,
+                                  pay_len=pay_len, samp_rate=samp_rate, sf=sf, sync_word=sync_word,
+                                  soft_decoding=soft_decoding, ldro_mode=ldro_mode, print_rx=[False, False],
+                                  legacy_sf56=legacy_sf56, invert_iq=invert_iq)
+            self.receivers[sf] = rx
+            self.connect(self.input_buffer, rx)
+            self.msg_connect((rx, "out"), (self, "out"))
+            self.msg_connect((rx, "pdu"), (self, "pdu"))
+            if print_rx:
+                if sf == self.sfs[0]:
+                    self.printer = _frame_printer()
+                self.msg_connect((rx, "pdu"), (self.printer, "pdu"))

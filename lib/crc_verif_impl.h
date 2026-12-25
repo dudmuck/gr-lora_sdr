@@ -42,6 +42,10 @@ namespace gr {
          *          The length of the data in bytes.
          */
         unsigned int crc16(uint8_t* data, uint32_t len);
+        /**
+         *  \brief  Publish the payload in message_str, alone and as a PDU with the frame information of current_tag
+         */
+        void publish_frame();
 
      public:
       crc_verif_impl(int print_rx_msg, bool output_crc_check);

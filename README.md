@@ -46,6 +46,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Low datarate optimisation mode 
 	- Bandwidths of 203.125, 406.25 and 812.5 kHz, and inverted IQ***
 	- Utilisation of soft-decision decoding for improved performances
+	- Reception of several spreading factors at the same time with _LoRa Rx Multi-SF_ (`lora_sdr_lora_rx_multi_sf`)****
 
 \* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56`. The two formats are not compatible. Verified in both directions, with payloads up to 255 bytes and low datarate optimisation:
 - The newer format with an SX1262, an LR1110 and an LR2021: coding rates 1 to 7, both header modes
@@ -65,6 +66,8 @@ With an implicit header at SF12, the SX1262 we tested read the first payload sym
 \*** With its standard IQ setting, the LR2021 mirrors the spectrum at 203, 406 and 812 kHz, but not at 250, 500 and 1000 kHz. Use `invert_iq` to exchange packets with it at 203, 406 and 812 kHz, or set the transceiver to inverted IQ. At SF11 and SF12, these three bandwidths need low datarate optimisation, which the automatic mode switches on. Verified with an LR2021 at 915 MHz in both directions:
 - 812.5 and 1000 kHz: SF5 to SF12 with coding rates 1 to 7 and an explicit header, and one coding rate per spreading factor with an implicit header; payloads of 13 bytes, and of 253 bytes at SF5, SF7 and SF12
 - 203.125, 250, 406.25 and 500 kHz: SF5, SF7 and SF12 with coding rates 1 and 7 and an explicit header, payloads of 13 bytes
+
+\**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate and CRC result. All 8 spreading factors at 125 kHz and 500 kS/s took about 10 % of one core of a desktop CPU. Tested with recordings of an SX1262, an LR1110 and an LR2021 joined to one stream (SF5 to SF10 and SF12): all 93 frames received one after another. With one recording of each spreading factor on top of each other at about the same power, the losses were mostly at SF5, when two or more other frames were on air.
 
 ## Reference
 ### Original publication

@@ -85,7 +85,11 @@ namespace gr
             pmt::pmt_t header_content = frame_info_dict(cr, pay_len, crc, ldro_mode, err);
             message_port_pub(pmt::intern("frame_info"), header_content);
             if(!err) //don't propagate downstream that a frame was detected
+            {
+                if (m_sf)
+                    header_content = pmt::dict_add(header_content, pmt::intern("sf"), pmt::from_long(m_sf));
                 add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), header_content);
+            }
         }
 
         int header_decoder_impl::payload_work(const uint8_t *in, uint8_t *out, int n)

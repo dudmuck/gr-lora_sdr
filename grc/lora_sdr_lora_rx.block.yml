@@ -94,6 +94,10 @@ outputs:
     domain: message
     dtype: message
     optional: true
+-   label: pdu
+    domain: message
+    dtype: message
+    optional: true
 -   label: out
     dtype: byte
     vlen: 1
@@ -130,6 +134,7 @@ documentation: |-
         - in: Stream of complex samples
     Outputs
         - (optional) out(msg): Message containing the received payload
+        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid
         - (optional) out(bytes): Received payload as a stream of char (bytes), with tagged with payload length and CRC verification result.
     
     

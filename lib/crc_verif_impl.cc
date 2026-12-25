@@ -31,6 +31,7 @@ namespace gr
                   output_crc_check(output_crc_check)
         {
             message_port_register_out(pmt::mp("msg"));
+            message_port_register_out(pmt::mp("pdu"));
             set_tag_propagation_policy(TPP_DONT);
             
         }
@@ -68,6 +69,13 @@ namespace gr
                 }
             }
             return crc;
+        }
+
+        void crc_verif_impl::publish_frame()
+        {
+            message_port_pub(pmt::intern("msg"), pmt::mp(message_str));
+            message_port_pub(pmt::intern("pdu"),
+                             pmt::cons(current_tag.value, pmt::init_u8vector(message_str.size(), (const uint8_t *)message_str.data())));
         }
 
         int crc_verif_impl::general_work(int noutput_items,
@@ -157,8 +165,8 @@ namespace gr
                         out_crc[0] = crc_valid;
                         produce(1,1);
                     }
+                    current_tag.value = pmt::dict_add(current_tag.value, pmt::string_to_symbol("crc_valid"), pmt::from_bool(crc_valid == 1));
 					if (output_items.size()){
-		                current_tag.value = pmt::dict_add(current_tag.value, pmt::string_to_symbol("crc_valid"), pmt::from_bool(crc_valid == 1));
 		                current_tag.offset = nitems_written(0);
 		                add_item_tag(0, current_tag);
                     }
@@ -183,7 +191,7 @@ namespace gr
                             std::cout << RED << "CRC invalid" << RESET << std::endl
                                       << std::endl;
                     }
-                    message_port_pub(pmt::intern("msg"), pmt::mp(message_str));
+                    publish_frame();
                     in_buff.erase(in_buff.begin(), in_buff.begin()+m_payload_len + 2);
                     if(output_crc_check){
                         produce(0,m_payload_len);
@@ -221,7 +229,7 @@ namespace gr
                     }
                     std::cout << std::endl;
                 }
-                message_port_pub(pmt::intern("msg"), pmt::mp(message_str));
+                publish_frame();
                 
                 return m_payload_len;
             }
