@@ -124,16 +124,20 @@ class qa_frame_sync(LoraTestCase):
 
     def test_005_first_network_identifier_before_its_window(self):
         """With a negative carrier offset, the first network identifier begins in the window of the last preamble symbol.
-        This part has to be used too: here the rest is attenuated."""
+        This part has to be used too: here the rest is attenuated. It is also kept when that preamble symbol is read wrong."""
         sf, cfo, payload = 7, -28, b"LoRa!"
         samples_per_symbol = OS << sf
         frame = self._frame(payload.decode(), sf)[::STEPS].copy()
-        frame[8 * samples_per_symbol - cfo * OS:9 * samples_per_symbol] *= 0.1
-        frame = frame * np.exp(2j * np.pi * cfo / samples_per_symbol * np.arange(len(frame)))
+        frame[8 * samples_per_symbol - cfo * OS:9 * samples_per_symbol - cfo * OS] *= 0.2  # the window after it
+        other = np.zeros(len(frame), np.complex64)
+        other[7 * samples_per_symbol:8 * samples_per_symbol] = 2 * np.roll(frame[:samples_per_symbol], 40 * OS)
         pad = np.zeros(20 * samples_per_symbol)
-        # the highest possible center frequency, as this signal has no clock offset
-        data, _, _ = self._receive([pad, frame, pad], sf, center_freq=4000000000)
-        self.assertEqual(data, payload)
+        for name, samples in ("undisturbed", frame), ("last preamble symbol read wrong", frame + other):
+            with self.subTest(name):
+                samples = samples * np.exp(2j * np.pi * cfo / samples_per_symbol * np.arange(len(samples)))
+                # the highest possible center frequency, as this signal has no clock offset
+                data, _, _ = self._receive([pad, samples, pad], sf, center_freq=4000000000)
+                self.assertEqual(data, payload)
 
     def test_006_drifting_carrier(self):
         """A transmitter's carrier can drift at the start of a frame. At some offsets, the last preamble symbols are then two
@@ -158,7 +162,7 @@ class qa_frame_sync(LoraTestCase):
     def test_007_other_sync_words(self):
         sf, pad = 7, np.zeros(20 * OS << 7)
         frames = [pad]
-        for sync_word in ([0x13], [0x22], [8, 18], [8, 14], [11, 16]):
+        for sync_word in ([0x13], [0x22], [0x21], [8, 18], [8, 14], [11, 16]):
             frames += [self._frame("wrong", sf, sync_word=sync_word)[::STEPS], pad]
         frames += [self._frame("right", sf, sync_word=[0x12])[::STEPS], pad]
         data, _, _ = self._receive(frames, sf, snr=20)
@@ -178,6 +182,38 @@ class qa_frame_sync(LoraTestCase):
             frames += [frame, np.zeros(16 * n + offset * OS + -len(frame) % n)]
         _, info, _ = self._receive(frames, sf, snr=20)
         self.assertEqual(len(info), len(offsets))
+
+    def test_009_one_wrong_preamble_symbol(self):
+        """A preamble symbol that is read wrong after the detection is not the first network identifier, also when it is the
+        last one of the preamble."""
+        sf, payload, preamble_len = 7, b"LoRa!", 12
+        n = OS << sf
+        frame = self._frame(payload.decode(), sf)[::STEPS]
+        frame = np.concatenate((np.tile(frame[:n], preamble_len - 8), frame))
+        for wrong in range(6, preamble_len):
+            with self.subTest(wrong=wrong):
+                disturbed = frame.copy()
+                disturbed[wrong * n:(wrong + 1) * n] += 2 * frame[:n] * np.exp(2j * np.pi * 40 / n * np.arange(n))
+                frames = [np.zeros(20 * n)]
+                for offset in (0, 30, 60, 90):  # in chips
+                    frames += [np.zeros(offset * OS), disturbed, np.zeros(20 * n)]
+                data, _, _ = self._receive(frames, sf, snr=20)
+                self.assertEqual(data, payload * 4)
+
+    def test_010_during_a_stronger_frame_of_another_sf(self):
+        sf, other_sf, level, payload = 5, 9, 4, b"LoRa!"  # level in dB
+        n, offsets = OS << sf, range(OS * STEPS)
+        frame, other = self._frame(payload.decode(), sf), self._frame("another frame", other_sf)[:-64 * STEPS:STEPS]
+        frames = [np.zeros(20 * n)]
+        for offset in offsets:
+            frames += [frame[offset::STEPS], np.zeros(20 * n + offset * n // len(offsets))]
+        samples = np.concatenate(frames)
+        other = 10 ** (level / 20) * np.resize(other, len(samples))
+        for cfo in (0.3, -1.2, 2.7):  # of the other frames, in bins
+            with self.subTest(cfo=cfo):
+                shifted = other * np.exp(2j * np.pi * cfo / n * np.arange(len(samples)))
+                data, _, _ = self._receive([samples + shifted], sf, snr=30)
+                self.assertEqual(data, payload * len(offsets))
 
 
 if __name__ == "__main__":
