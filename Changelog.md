@@ -21,6 +21,7 @@
 - Fix _frame\_sync_ losing a frame when it reads one preamble symbol wrong after the detection, with any sync word
 - Fix _frame\_sync_ losing frames when the first symbol of the sync word is 1 to 3 away from a preamble symbol, such as `[2, 16]`
 - _frame\_sync_ estimates the fractional carrier and time offsets with all preamble symbols it has stored instead of the first four, and takes a drifting carrier into account. More frames are received during a stronger frame with another spreading factor (mostly at SF5), near the sensitivity limit, and from transmitters whose carrier drifts
+- Fix _frame\_sync_ losing about 15% of the frames when the first symbol of the sync word wraps to 0, as with 0x42 at SF5, and all of them when both symbols do, as with 0x44 at SF5
 - Fix _frame\_sync_ when a `new_frame` tag changes the spreading factor: it crashed after a change to a lower one and received nothing after a change to a higher one
 - Add the center frequency to the GRC block _LoRa Rx_. It always used 868.1 MHz to get the clock offset from the carrier frequency offset
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
