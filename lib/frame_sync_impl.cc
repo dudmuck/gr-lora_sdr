@@ -313,6 +313,83 @@ namespace gr
             return sto_frac;
         }
 
+        void frame_sync_impl::refine_frac_offsets(const gr_complex *upchirps, int n_upchirps)
+        {
+            const int fft_size = 2 * m_number_of_bins; // with padding
+            std::vector<gr_complex> dechirped(fft_size, 0);
+            std::vector<gr_complex> ffts(n_upchirps * fft_size);
+            std::vector<float> power(fft_size, 0);
+            kiss_fft_cfg cfg = kiss_fft_alloc(fft_size, 0, 0, 0);
+            for (int i = 0; i < n_upchirps; i++)
+            {
+                volk_32fc_x2_multiply_32fc(&dechirped[0], &upchirps[i * m_number_of_bins], &m_downchirp[0], m_number_of_bins);
+                gr_complex *fft = &ffts[i * fft_size];
+                kiss_fft(cfg, reinterpret_cast<const kiss_fft_cpx *>(&dechirped[0]), reinterpret_cast<kiss_fft_cpx *>(fft));
+                for (int j = 0; j < fft_size; j++)
+                    power[j] += std::norm(fft[j]);
+            }
+            free(cfg);
+
+            int k0 = 0; // the integer offsets are corrected, so the peak is close to zero
+            for (int k = -3; k <= 3; k++)
+                if (power[mod(k, fft_size)] > power[mod(k0, fft_size)])
+                    k0 = k;
+            const int peak = mod(k0, fft_size);
+
+            // The carrier turns the phase from one symbol to the next, and faster and faster when it drifts (in bins per
+            // symbol). Returns how well the phases fit to a drift, 1 for the same phase and amplitude in all upchirps, and the
+            // turn in the middle of them.
+            const double middle = (n_upchirps - 1) / 2.0;
+            const auto coherence = [&](double drift, double &turn) {
+                std::vector<gr_complex> symbols(n_upchirps);
+                gr_complex turns(0, 0), sum(0, 0);
+                float energy = 0;
+                for (int i = 0; i < n_upchirps; i++)
+                {
+                    symbols[i] = ffts[i * fft_size + peak] * gr_expj(-M_PI * drift * (i - middle) * (i - middle));
+                    energy += std::norm(symbols[i]);
+                    if (i > 0)
+                        turns += symbols[i] * std::conj(symbols[i - 1]);
+                }
+                turn = std::arg(turns) / (2 * M_PI);
+                for (int i = 0; i < n_upchirps; i++)
+                    sum += symbols[i] * gr_expj(-2 * M_PI * turn * i);
+                return energy > 0 ? std::abs(sum) / std::sqrt(n_upchirps * energy) : 0;
+            };
+            double drift = 0, turn;
+            float best = coherence(0, turn);
+            if (best < MIN_COHERENCE)
+            {
+                for (int i = -MAX_DRIFT; i <= MAX_DRIFT; i++)
+                {
+                    double new_turn;
+                    const float value = coherence(i / 100.0, new_turn);
+                    if (value > best)
+                    {
+                        best = value;
+                        drift = i / 100.0;
+                        turn = new_turn;
+                    }
+                }
+                if (best < MIN_COHERENCE)
+                    return;
+            }
+
+            double cfo_diff = turn - m_cfo_frac; // the correction of upchirps begins again in each symbol, so it doesn't change the turn
+            cfo_diff -= std::round(cfo_diff);
+
+            // position of the peak: what is left of the CFO and the STO together, see estimate_STO_frac()
+            const double Y_1 = power[mod(peak - 1, fft_size)], Y0 = power[peak], Y1 = power[mod(peak + 1, fft_size)];
+            const double u = 64 * m_number_of_bins / 406.5506497, v = u * 2.4674;
+            const double ka = (Y1 - Y_1) / (u * (Y1 + Y_1) + v * Y0) * m_number_of_bins / M_PI;
+            const float used_sto_frac = (float)my_roundf(m_sto_frac * m_os_factor) / m_os_factor; // upchirps are aligned to a sample
+
+            m_sto_frac = used_sto_frac + (k0 + ka) / 2 - cfo_diff;
+            m_cfo_frac += cfo_diff + drift * (n_upchirps / 2.0 + 2); // at the end of the network identifiers
+            for (uint32_t n = 0; n < m_number_of_bins; n++)
+                CFO_frac_correc[n] = gr_expj(-2 * M_PI * m_cfo_frac / m_number_of_bins * n);
+        }
+
         uint32_t frame_sync_impl::get_symbol_val(const gr_complex *samples, gr_complex *ref_chirp)
         {
             double sig_en = 0;
@@ -772,6 +849,9 @@ namespace gr
 
                     // //apply sfo correction
                     volk_32fc_x2_multiply_32fc(&corr_preamb[0], &corr_preamb[0], &sfo_corr_vect[0], (m_n_up_req + additional_upchirps) * m_number_of_bins);
+
+                    // the estimates above are from the first upchirps, now use all of them; the last symbol is network identifier 1
+                    refine_frac_offsets(&corr_preamb[0], m_n_up_req + additional_upchirps - 1);
 
                     float snr_est = 0;
                     for (int i = 0; i < up_symb_to_use; i++)
