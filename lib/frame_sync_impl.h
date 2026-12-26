@@ -190,6 +190,15 @@ namespace gr
       int matching_windows(int bin) const;
 
       /**
+          *  \brief  True for an upchirp of the preamble, up to two bins off when the carrier drifts. The first network
+          *          identifier can be that close too. The offset of the last upchirp then helps to tell them apart.
+          *
+          *  \param  bin
+          *          The highest bin of the window, -1 without signal
+          */
+      bool is_upchirp(int bin) const;
+
+      /**
           *  \brief  True when the symbol after a wrong first network identifier shows that it was a preamble symbol: it is
           *          an upchirp again, or the right first network identifier, and not closer to the second one. Uses bin_idx
           *          for that symbol.

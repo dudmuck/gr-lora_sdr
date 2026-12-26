@@ -219,6 +219,21 @@ class qa_frame_sync(LoraTestCase):
                 data, _, _ = self._receive([samples + shifted], sf, snr=30)
                 self.assertEqual(data, payload * len(offsets))
 
+    def test_011_first_network_identifier_close_to_a_preamble_symbol(self):
+        sf, payload = 7, b"LoRa!"
+        n, cfos, offsets = OS << sf, (0, 0.25, 0.5, 0.75), range(0, OS * STEPS, 2)  # cfos in bins
+        for symbol in (2, 126, 3, 125):
+            frame = self._frame(payload.decode(), sf, sync_word=[symbol, 16])
+            frames = [np.zeros(20 * n)]
+            for cfo, offset in itertools.product(cfos, offsets):
+                samples = frame[offset::STEPS]
+                frames += [samples * np.exp(2j * np.pi * cfo / n * np.arange(len(samples))),
+                           np.zeros(20 * n + offset * n // (OS * STEPS))]
+            with self.subTest(symbol=symbol):
+                # the highest possible center frequency, as this signal has no clock offset
+                data, _, _ = self._receive(frames, sf, snr=20, sync_word=[symbol, 16], center_freq=4000000000)
+                self.assertEqual(data, payload * len(cfos) * len(offsets))
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
