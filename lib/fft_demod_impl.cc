@@ -62,7 +62,7 @@ namespace gr {
         fft_demod_impl::~fft_demod_impl() {}
 
         void fft_demod_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required) {
-            ninput_items_required[0] = m_samples_per_symbol;
+            ninput_items_required[0] = m_items_required;
         }
         void fft_demod_impl::set_sf(int sf){//Set he new sf for the frame
         // std::cout<<"[fft_demod_impl.cc] new sf received "<<sf<<std::endl;
@@ -343,6 +343,7 @@ namespace gr {
                     to_output = 0;
                 }
                 consume_each(m_samples_per_symbol);
+                m_items_required = 1u << MIN_SF;
                 m_symb_cnt += 1;
                 if(m_symb_cnt == m_symb_numb){
                 // std::cout<<"fft_demod_impl.cc end of frame\n";
@@ -351,6 +352,7 @@ namespace gr {
                 }
             }
             else{
+                m_items_required = m_samples_per_symbol;
                 to_output = 0;
             }
             if (noutput_items < to_output)
