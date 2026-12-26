@@ -384,6 +384,50 @@ class qa_frame_sync(LoraTestCase):
         _, headers, _ = self._receive([noise[0] + 1j * noise[1]], 5, sync_word=[0x12])
         self.assertLessEqual(len(headers), 3)
 
+    def test_023_strong_frames_with_other_sync_words(self):
+        """The last symbols of a frame can look like a preamble, and the noise after it like the network identifiers."""
+        sf, n_copies = 5, 300
+        n, rng = OS << sf, np.random.default_rng(sf)
+        frames = [self._frame("other %d" % i, sf, sync_word=[word]) for i, word in enumerate((0x21, 0x23, 0x32, 0x43))]
+        samples = [np.zeros(20 * n)]
+        for frame in frames * n_copies:
+            copy = frame[rng.integers(STEPS)::STEPS]
+            copy = copy * np.exp(2j * np.pi * rng.uniform(-1, 1) / n * np.arange(len(copy)))
+            samples += [copy, np.zeros(20 * n + rng.integers(n))]
+        n_accepted = 0
+        for sync_word in 0x34, 0x13:
+            _, headers, _ = self._receive(samples, sf, snr=25, sync_word=[sync_word], center_freq=4000000000)
+            n_accepted += len(headers)
+        self.assertLessEqual(n_accepted, 3)
+
+    def test_024_after_a_piece_of_another_preamble(self):
+        """After a detection there, the upchirps of the frame are at the place of the network identifiers. Enough of them
+        must be left to find the frame."""
+        payload, n_frames = b"LoRa!", 40
+        for sf in 5, 7, 9:
+            n, rng = OS << sf, np.random.default_rng(sf)
+            frame = self._frame(payload.decode(), sf)
+            samples = [np.zeros(20 * n)]
+            for i in range(n_frames):
+                n_piece = int(rng.uniform(5.75, 6) * n)
+                samples += [frame[:n_piece * STEPS:STEPS], frame[rng.integers(STEPS)::STEPS], np.zeros(20 * n)]
+            with self.subTest(sf=sf):
+                data, _, _ = self._receive(samples, sf, snr=20)
+                self.assertEqual(data, payload * n_frames)
+
+    def test_025_first_network_identifier_of_another_sync_word(self):
+        """One right network identifier isn't enough, also when the detection was two bins off."""
+        for sf in 7, 9:
+            n = OS << sf
+            frame = self._frame("LoRa!", sf, sync_word=[0x12])[::STEPS]
+            before = frame[:3 * n] * np.exp(-2j * np.pi * 2 / n * np.arange(3 * n))
+            samples = [np.zeros(20 * n)] + [before, frame, np.zeros(20 * n + 7)] * 20
+            for sync_word, lowest, highest in (0x12, 16, 20), (0x13, 0, 0), (0x32, 0, 0):
+                with self.subTest(sf=sf, sync_word=sync_word):
+                    _, headers, _ = self._receive(samples, sf, snr=20, sync_word=[sync_word])
+                    self.assertGreaterEqual(len(headers), lowest)
+                    self.assertLessEqual(len(headers), highest)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)

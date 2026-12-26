@@ -571,26 +571,40 @@ namespace gr
         {
             const auto highest_power = [this](gr_complex *ref_chirp) {
                 const int bin = get_symbol_val(&symb_corr[0], ref_chirp);
-                return bin == -1 ? 0 : cx_out[bin].r * cx_out[bin].r + cx_out[bin].i * cx_out[bin].i;
+                return bin == -1 ? 0 : bin_power(bin);
             };
             return max_upchirp_power * highest_power(&m_upchirp[0]) > highest_power(&m_downchirp[0]);
         }
 
-        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *upchirps, const gr_complex *net_id_symbols, int &offset)
+        float frame_sync_impl::bin_power(int bin) const
         {
-            std::vector<float> power(m_number_of_bins);
-            const auto power_at = [&](int bin) { return power[mod(bin, m_number_of_bins)]; };
+            const kiss_fft_cpx &x = cx_out[mod(bin, m_number_of_bins)];
+            return x.r * x.r + x.i * x.i;
+        }
 
-            std::vector<float> up_powers(up_symb_to_use);
-            for (int i = 0; i < up_symb_to_use; i++)
+        std::vector<float> frame_sync_impl::upchirp_powers(const gr_complex *upchirps, int n)
+        {
+            std::vector<float> powers(n, 0);
+            for (int i = 0; i < n; i++)
             {
                 get_symbol_val(&upchirps[i * m_number_of_bins], &m_downchirp[0]);
-                const float mean = normalized_powers(&power[0]);
-                up_powers[i] = mean * std::max({power_at(-1), power_at(0), power_at(1)});
+                for (int bin = -2; bin <= 2; bin++) // as in is_upchirp()
+                    powers[i] = std::max(powers[i], bin_power(bin));
             }
-            std::sort(up_powers.begin(), up_powers.end());
-            const float up_power = (up_powers[(up_symb_to_use - 1) / 2] + up_powers[up_symb_to_use / 2]) / 2; // the median
+            std::sort(powers.begin(), powers.end());
+            return powers;
+        }
 
+        bool frame_sync_impl::is_other_preamble() const
+        {
+            if (symbol_cnt != NET_ID2 || !m_check_sync_words[0] || !m_check_sync_words[1] || bin_idx == -1 || net_ids[0] == -1)
+                return false;
+            return abs(symbol_distance(net_ids[0], bin_idx)) <= 1 && abs(symbol_distance(m_sync_words[0], m_sync_words[1])) > 2;
+        }
+
+        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, int &offset)
+        {
+            std::vector<float> power(m_number_of_bins);
             // both identifiers have the same offset
             float lowest[3], sum[3] = {0, 0, 0}, total[3] = {0, 0, 0};
             std::fill_n(lowest, 3, std::numeric_limits<float>::max());
@@ -600,7 +614,7 @@ namespace gr
                 const float mean = normalized_powers(&power[0]);
                 for (int i = 0; i < 3; i++)
                 {
-                    const float normalized = power_at(m_sync_words[id] + i - 1), absolute = mean * normalized;
+                    const float normalized = power[mod(m_sync_words[id] + i - 1, m_number_of_bins)], absolute = mean * normalized;
                     lowest[i] = std::min(lowest[i], absolute);
                     total[i] += absolute;
                     sum[i] += normalized;
@@ -608,7 +622,7 @@ namespace gr
             }
             const int best = std::max_element(total, total + 3) - total;
             offset = best - 1;
-            return lowest[best] >= MIN_NET_ID_POWER * up_power && sum[best] >= MIN_NET_ID_SUM;
+            return lowest[best] >= min_power && sum[best] >= MIN_NET_ID_SUM;
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -933,7 +947,9 @@ namespace gr
                 // Noise, or another sync word: its first network identifier is the second one here, or its downchirps and the symbols
                 // after them were taken for the network identifiers, and the header is here instead of the downchirps. The limit
                 // of 2 keeps weak frames, where the downchirp can be a bit lower than the highest noise.
-                if ((is_first_net_id_upchirp() && (symbol_cnt == DOWNCHIRP1 || symbol_cnt == DOWNCHIRP2) && !is_downchirp()) ||
+                // After a false detection, end here to have enough upchirps left for the detection of the preamble.
+                if (is_other_preamble() ||
+                    (is_first_net_id_upchirp() && (symbol_cnt == DOWNCHIRP1 || symbol_cnt == DOWNCHIRP2) && !is_downchirp()) ||
                     (symbol_cnt == DOWNCHIRP2 && !is_downchirp(2)))
                 {
                     m_state = DETECT;
@@ -978,18 +994,19 @@ namespace gr
                 {
                     copy_input(&net_id_samp[2.25 * m_samples_per_symbol], &in[0], 0.25 * m_samples_per_symbol);
                     get_symbol_val(&symb_corr[0], &m_upchirp[0]);
-                    normalized_powers(&m_down_powers[0]);
+                    m_down_mean = normalized_powers(&m_down_powers[0]);
                     symbol_cnt = DOWNCHIRP2;
                     break;
                 }
                 case DOWNCHIRP2:
                 {
                     // noise or another signal can have the highest bin in one of the two downchirps
-                    std::vector<float> power(m_number_of_bins);
+                    std::vector<float> power(m_number_of_bins), sum(m_number_of_bins);
                     get_symbol_val(&symb_corr[0], &m_upchirp[0]);
-                    normalized_powers(&power[0]);
-                    volk_32f_x2_add_32f(&power[0], &power[0], &m_down_powers[0], m_number_of_bins);
-                    down_val = std::max_element(power.begin(), power.end()) - power.begin();
+                    const float mean = normalized_powers(&power[0]);
+                    volk_32f_x2_add_32f(&sum[0], &power[0], &m_down_powers[0], m_number_of_bins);
+                    down_val = std::max_element(sum.begin(), sum.end()) - sum.begin();
+                    m_downchirp_power = (m_down_mean * m_down_powers[down_val] + mean * power[down_val]) / 2;
                     copy_input(&additional_symbol_samp[0], &in[0], m_samples_per_symbol);
                     symbol_cnt = QUARTER_DOWN;
                     break;
@@ -1085,6 +1102,7 @@ namespace gr
                         start_off + (2 * m_number_of_bins - 1) * m_os_factor < net_id_samp.size();
                     int netid1 = 0;
                     int netid2 = 0;
+                    bool too_weak = false;
                     if (net_id_in_buffer)
                     {
                         for (uint32_t i = 0; i < m_number_of_bins * 2; i++)
@@ -1098,21 +1116,35 @@ namespace gr
                         volk_32fc_x2_multiply_32fc(&net_ids_samp_dec[m_number_of_bins], &net_ids_samp_dec[m_number_of_bins], &CFO_frac_correc[0], m_number_of_bins);
 
                         netid1 = get_symbol_val(&net_ids_samp_dec[0], &m_downchirp[0]);
+                        const float net_id_1_power = bin_power(netid1);
                         netid2 = get_symbol_val(&net_ids_samp_dec[m_number_of_bins], &m_downchirp[0]);
+                        const float net_id_2_power = bin_power(netid2);
 
-                        // noise or another signal can have the highest bin
+                        // The last symbol is network identifier 1. After a false detection at the end of another frame, only one of
+                        // the others can be a symbol of it, and the rest is noise.
+                        const int n_upchirps = m_n_up_req + additional_upchirps - 1;
+                        const std::vector<float> powers = upchirp_powers(&corr_preamb[0], n_upchirps);
+                        const float median = (powers[(n_upchirps - 1) / 2] + powers[n_upchirps / 2]) / 2;
+                        const float min_power = MIN_SYNC_POWER * powers.back();
+
+                        const bool is_id_1 = m_check_sync_words[0] && abs(symbol_distance(m_sync_words[0], netid1)) <= 2;
+                        const bool is_id_2 = m_check_sync_words[1] && abs(symbol_distance(m_sync_words[1], netid2)) <= 2;
                         int offset;
-                        if (m_check_sync_words[0] && m_check_sync_words[1] &&
-                            (abs(symbol_distance(m_sync_words[0], netid1)) > 2 || abs(symbol_distance(m_sync_words[1], netid2)) > 2) &&
-                            find_disturbed_net_ids(&corr_preamb[0], &net_ids_samp_dec[0], offset))
+                        // noise or another signal can have the highest bin
+                        if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
+                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                             netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
                         }
+                        // the noise after another frame can have the right values, too
+                        else if (m_check_sync_words[0])
+                            too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
+                        too_weak |= m_downchirp_power < min_power;
                     }
                     one_symbol_off = 0;
 
-                    if (!net_id_in_buffer)
+                    if (!net_id_in_buffer || too_weak)
                     {
                         m_state = DETECT;
                         symbol_cnt = 0;
