@@ -582,14 +582,19 @@ namespace gr
             return x.r * x.r + x.i * x.i;
         }
 
-        std::vector<float> frame_sync_impl::upchirp_powers(const gr_complex *upchirps, int n)
+        std::vector<float> frame_sync_impl::upchirp_powers(const gr_complex *upchirps, int n, float &highest_peak)
         {
-            std::vector<float> powers(n, 0);
+            std::vector<float> powers(n), power(m_number_of_bins);
+            highest_peak = 0;
             for (int i = 0; i < n; i++)
             {
                 get_symbol_val(&upchirps[i * m_number_of_bins], &m_downchirp[0]);
+                const float mean = normalized_powers(&power[0]);
+                float peak = 0;
                 for (int bin = -2; bin <= 2; bin++) // as in is_upchirp()
-                    powers[i] = std::max(powers[i], bin_power(bin));
+                    peak = std::max(peak, power[mod(bin, m_number_of_bins)]);
+                powers[i] = mean * peak;
+                highest_peak = std::max(highest_peak, peak);
             }
             std::sort(powers.begin(), powers.end());
             return powers;
@@ -1129,7 +1134,8 @@ namespace gr
                         // The last symbol is network identifier 1. After a false detection at the end of another frame, only one of
                         // the others can be a symbol of it, and the rest is noise.
                         const int n_upchirps = m_n_up_req + additional_upchirps - 1;
-                        const std::vector<float> powers = upchirp_powers(&corr_preamb[0], n_upchirps);
+                        float highest_peak;
+                        const std::vector<float> powers = upchirp_powers(&corr_preamb[0], n_upchirps, highest_peak);
                         const float median = (powers[(n_upchirps - 1) / 2] + powers[n_upchirps / 2]) / 2;
                         const float min_power = MIN_SYNC_POWER * powers.back();
 
@@ -1148,8 +1154,10 @@ namespace gr
                             too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
                         too_weak |= m_downchirp_power < min_power;
                         // When the gain of the receiver falls during the preamble, all these symbols are weak, but still stand out
-                        // from the noise, which falls as well.
-                        if (std::min({net_id_1_peak, net_id_2_peak, m_downchirp_peak}) >= MIN_SYNC_PEAK)
+                        // from the noise and other signals, which fall as well. Next to a strong signal with another spreading
+                        // factor, the upchirps don't stand out much either.
+                        const float min_peak = std::min(MIN_SYNC_PEAK, MIN_SYNC_PEAK_RATIO * highest_peak);
+                        if (std::min({net_id_1_peak, net_id_2_peak, m_downchirp_peak}) >= min_peak)
                             too_weak = false;
                     }
                     one_symbol_off = 0;
