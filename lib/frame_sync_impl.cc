@@ -3,6 +3,7 @@
 #endif
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 #include <gnuradio/io_signature.h>
 #include <volk/volk_alloc.hh>
@@ -685,31 +686,35 @@ namespace gr
             }
             else
                 m_should_log = false;
-            int nitems_to_process = ninput_items[0];
 
+            // A new_frame tag can change the spreading factor at any sample. The samples from there on belong to the next frame.
+            int items_to_new_sf = std::numeric_limits<int>::max();
             std::vector<tag_t> tags;
             get_tags_in_window(tags, 0, 0, ninput_items[0], pmt::string_to_symbol("new_frame"));
-            if (tags.size())
+            for (size_t i = 0; i < tags.size(); i++)
             {
-                if (tags[0].offset != nitems_read(0))
-                    nitems_to_process = tags[0].offset - nitems_read(0); // only use symbol until the next frame begin (SF might change)
+                if (i > 0 && tags[i].offset == tags[i - 1].offset)
+                    continue; // only the first one of a sample counts
 
-                else
+                pmt::pmt_t err = pmt::string_to_symbol("error");
+                const int sf = pmt::to_long(pmt::dict_ref(tags[i].value, pmt::string_to_symbol("sf"), err));
+                if (sf == m_sf) // no change, or the tag came already when no input was consumed
+                    continue;
+
+                items_to_new_sf = tags[i].offset - nitems_read(0);
+                if (m_state == SFO_COMPENSATION) // the next blocks need all symbols of a frame, see below
+                    break;
+                if (items_to_new_sf == 0)
                 {
-                    if (tags.size() >= 2)
-                        nitems_to_process = tags[1].offset - tags[0].offset;
-
-                    pmt::pmt_t err = pmt::string_to_symbol("error");
-
-                    int sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), err));
-                    if (sf != m_sf) // the same tag comes again when no input is consumed
-                    {
-                        set_sf(sf);
-                        return 0; // the next call has enough input for a symbol of this length
-                    }
-
-                    // std::cout<<"\nhamming_cr "<<tags[0].offset<<" - cr: "<<(int)m_cr<<"\n";
+                    set_sf(sf);
+                    return 0; // the next call has enough input for a symbol of this length
                 }
+                if (items_to_new_sf < (int)m_samples_per_symbol)
+                { // too short for a symbol
+                    consume_each(items_to_new_sf);
+                    return 0;
+                }
+                break;
             }
 
             // downsampling
@@ -1188,7 +1193,8 @@ namespace gr
                 break;
             }
             }
-            consume_each(items_to_consume);
+            // When the spreading factor changes before the end of a frame, its last symbols are read from the same samples again.
+            consume_each(std::min(items_to_consume, items_to_new_sf));
             produce(0, items_to_output);
             return WORK_CALLED_PRODUCE;
         }
