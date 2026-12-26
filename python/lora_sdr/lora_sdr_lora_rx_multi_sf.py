@@ -29,7 +29,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     Contains a complete receiver for each spreading factor in sfs. They work independently, so frames with different
     spreading factors can overlap in time. All other parameters are those of lora_sdr_lora_rx, and apply to every
-    spreading factor.
+    spreading factor. Tags in the input are ignored.
 
     Message ports:
         out: the payload, like lora_sdr_lora_rx
@@ -55,6 +55,8 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
         self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
         # The port is needed: without it, the call has no effect on a block with any number of outputs.
         self.input_buffer.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
+        # A new_frame tag sets the spreading factor of frame_sync, but here each receiver has to keep its own.
+        self.input_buffer.set_tag_propagation_policy(gr.TPP_DONT)
         self.connect(self, self.input_buffer)
 
         self.receivers = {}

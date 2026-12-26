@@ -35,13 +35,13 @@ class qa_multi_sf(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
-    def _receive_multi(self, samples, n_frames, snr=20, **kwargs):
+    def _receive_multi(self, samples, n_frames, snr=20, tags=(), **kwargs):
         """[(sf, cr, crc_valid, payload)] of the PDUs, and the payloads of the other message port"""
         rng = np.random.default_rng(1)
         samples = np.concatenate((samples, np.zeros(10 * SAMP_RATE // BW << 12)))
         noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
         samples = samples + noise * np.sqrt(0.5 * 10 ** (-snr / 10))
-        source = blocks.vector_source_c(samples.astype(np.complex64), False)
+        source = blocks.vector_source_c(samples.astype(np.complex64), False, 1, tags)
         rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=SAMP_RATE, print_rx=False, **kwargs)
         pdus, payloads = blocks.message_debug(), blocks.message_debug()
         tb = gr.top_block()
@@ -119,6 +119,19 @@ class qa_multi_sf(LoraTestCase):
         for sfs in ((), (7, 7), (4, 7), (12, 13)):
             with self.subTest(sfs=sfs):
                 self.assertRaises(ValueError, lora_sdr.lora_sdr_lora_rx_multi_sf, sfs=sfs)
+
+    def test_006_tag_with_spreading_factor(self):
+        """Every receiver keeps its spreading factor when there is a new_frame tag for frame_sync in the input."""
+        sfs = (5, 7)
+        samples = [np.zeros(3000)]
+        for sf in sfs:
+            samples += [self._frame(f"with SF{sf}", sf), np.zeros(3000)]
+        for sf in sfs:
+            with self.subTest(sf=sf):
+                tag = gr.tag_t()
+                tag.key, tag.value = pmt.intern("new_frame"), pmt.to_pmt({"sf": sf})
+                frames, _ = self._receive_multi(np.concatenate(samples), len(sfs), sfs=sfs, tags=[tag])
+                self.assertEqual(sorted(frames), [(sf, 1, True, f"with SF{sf}") for sf in sfs])
 
 
 if __name__ == "__main__":
