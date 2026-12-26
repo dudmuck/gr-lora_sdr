@@ -38,6 +38,8 @@ namespace gr
         DOWNCHIRP2,
         QUARTER_DOWN
       };
+      static constexpr float MIN_COHERENCE = 0.9f; ///< of the upchirps, to use them in refine_frac_offsets()
+      static constexpr int MAX_DRIFT = 25;         ///< highest carrier drift there, in 1/100 bin per symbol
       uint8_t m_state;                    ///< Current state of the synchronization
       uint32_t m_center_freq;             ///< RF center frequency
       uint32_t m_bw;                      ///< Bandwidth
@@ -145,6 +147,18 @@ namespace gr
           * 
           **/
       float estimate_STO_frac();
+
+      /**
+          *  \brief  Estimate the fractional CFO and STO again with all the upchirps found. Another signal can disturb a few
+          *          of them. When the carrier drifts, the CFO is the one at the end of the network identifiers. Keeps the
+          *          first estimates when the upchirps don't fit to a constant or drifting carrier.
+          *
+          *  \param  upchirps
+          *          The upchirps, corrected with the present offsets
+          *  \param  n_upchirps
+          *          Their number
+          */
+      void refine_frac_offsets(const gr_complex *upchirps, int n_upchirps);
       /**
           *  \brief  Recover the lora symbol value using argmax of the dechirped symbol FFT. Returns -1 in case of an fft window containing no energy to handle noiseless simulations.
           *

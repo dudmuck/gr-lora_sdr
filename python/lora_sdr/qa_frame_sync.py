@@ -4,6 +4,7 @@
 #
 """Detection of frames at any time and carrier frequency offset by frame_sync, and the offsets and SNR it estimates."""
 
+import itertools
 import time
 
 import numpy as np
@@ -142,12 +143,13 @@ class qa_frame_sync(LoraTestCase):
     def test_006_drifting_carrier(self):
         """A transmitter's carrier can drift at the start of a frame. At some offsets, the last preamble symbols are then two
         bins off, or the two network identifiers are rounded differently and the second one tells the offset of the payload."""
-        sf, payload, drift, time_constant = 7, b"LoRa!", -1.5, 10  # in bins and symbols
+        sf, payload = 7, b"LoRa!"
         samples_per_symbol = OS << sf
         frame = self._frame(payload.decode(), sf)
         offsets = range(0, OS * STEPS, 2)
-        for cfo in np.arange(0, 1, 0.125):  # in bins
-            with self.subTest(cfo=cfo):
+        drifts = [(-1.5, 10), (1, 5), (-0.8, 3)]  # in bins, and time constants in symbols
+        for (drift, time_constant), cfo in itertools.product(drifts, np.arange(0, 1, 0.125)):
+            with self.subTest(drift=drift, time_constant=time_constant, cfo=cfo):
                 frames = [np.zeros(20 * samples_per_symbol)]
                 for i, offset in enumerate(offsets):
                     samples = frame[offset::STEPS]
