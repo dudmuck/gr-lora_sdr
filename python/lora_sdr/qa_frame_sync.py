@@ -428,6 +428,31 @@ class qa_frame_sync(LoraTestCase):
                     self.assertGreaterEqual(len(headers), lowest)
                     self.assertLessEqual(len(headers), highest)
 
+    def test_026_gain_falls_during_the_preamble(self):
+        """An automatic gain control reduces the signal and the noise, in one step or slowly."""
+        gains = (("none", lambda t: 0 * t),
+                 ("step of 12 dB", lambda t: 12 * (t >= 4)),
+                 ("step of 12 dB before the second network identifier", lambda t: 12 * (t >= 9)),
+                 ("step of 12 dB after the network identifiers", lambda t: 12 * (t >= 10)),
+                 ("ramp of 12 dB", lambda t: 12 * np.clip((t - 1) / 5, 0, 1)),
+                 ("ramp of 30 dB", lambda t: 30 * np.clip(t / 12, 0, 1)))
+        n_frames = 32
+        for sf in 5, 7, 9:
+            n, rng = OS << sf, np.random.default_rng(123)
+            samples, payloads = [np.zeros(20 * n)], [b"gain%d" % i for i in range(len(gains))]
+            for payload, (_, attenuation) in zip(payloads, gains):
+                frame = self._frame(payload.decode(), sf)[::STEPS]
+                for i in range(n_frames):
+                    copy = np.concatenate([frame, np.zeros(20 * n + i * n // n_frames)])
+                    noise = rng.standard_normal(len(copy)) + 1j * rng.standard_normal(len(copy))
+                    copy = copy + noise * np.sqrt(0.5 * 10 ** (-25 / 10))
+                    samples.append(copy * 10 ** (-attenuation(np.arange(len(copy)) / n) / 20))
+            data, _, _ = self._receive(samples, sf)
+            for payload, (name, _) in zip(payloads, gains):
+                with self.subTest(sf=sf, gain=name):
+                    # one can be hidden by a false detection in the noise before it
+                    self.assertGreaterEqual(data.count(payload), n_frames - 1)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
