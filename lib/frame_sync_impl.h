@@ -45,6 +45,7 @@ namespace gr
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
       static constexpr float MIN_SYNC_PEAK = 4;       ///< of each one, relative to the mean of the bins, to accept a lower power
+      static constexpr float MIN_SYNC_PEAK_RATIO = 0.2f; ///< this part of the highest peak of the upchirps is enough, too
       uint8_t m_state;                    ///< Current state of the synchronization
       uint32_t m_center_freq;             ///< RF center frequency
       uint32_t m_bw;                      ///< Bandwidth
@@ -231,8 +232,10 @@ namespace gr
           *          The upchirps after all corrections
           *  \param  n
           *          Their number
+          *  \param  highest_peak
+          *          Set to the highest power of one of them, relative to the mean of its bins
           */
-      std::vector<float> upchirp_powers(const gr_complex *upchirps, int n);
+      std::vector<float> upchirp_powers(const gr_complex *upchirps, int n, float &highest_peak);
 
       /**
           *  \brief  Both network identifiers have the same value, but shouldn't. These are the upchirps of a preamble that began

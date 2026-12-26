@@ -453,6 +453,29 @@ class qa_frame_sync(LoraTestCase):
                     # one can be hidden by a false detection in the noise before it
                     self.assertGreaterEqual(data.count(payload), n_frames - 1)
 
+    def test_027_gain_falls_during_a_stronger_frame_of_another_sf(self):
+        """The other frame raises the mean of the bins, so no symbol stands out much from it."""
+        gains = (("none", lambda t: 0 * t),
+                 ("step of 12 dB", lambda t: 12 * (t >= 4)),
+                 ("ramp of 12 dB", lambda t: 12 * np.clip((t - 1) / 5, 0, 1)))
+        n_frames = 60
+        for sf, other_sf, level in (5, 8, 6), (8, 11, 15):
+            n, rng = OS << sf, np.random.default_rng(sf)
+            payloads = [b"gain%d" % i for i in range(len(gains))]
+            other = self._frame("another spreading factor", other_sf)[::STEPS]
+            samples = [np.zeros(20 * n)]
+            for payload, (_, attenuation) in zip(payloads, gains):
+                frame = self._frame(payload.decode(), sf)[::STEPS]
+                for i in range(n_frames):
+                    copy = np.concatenate([frame, np.zeros(4 * n + rng.integers(n))]) * np.exp(2j * np.pi * rng.random())
+                    start = rng.integers(len(other))
+                    copy = copy + np.resize(np.roll(other, -start), len(copy)) * 10 ** (level / 20)
+                    samples.append(copy * 10 ** (-attenuation(np.arange(len(copy)) / n) / 20))
+            data, _, _ = self._receive(samples, sf, snr=40)
+            for payload, (name, _) in zip(payloads, gains):
+                with self.subTest(sf=sf, gain=name):
+                    self.assertGreaterEqual(data.count(payload), 0.6 * n_frames)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
