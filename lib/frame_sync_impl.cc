@@ -1007,6 +1007,7 @@ namespace gr
                     volk_32f_x2_add_32f(&sum[0], &power[0], &m_down_powers[0], m_number_of_bins);
                     down_val = std::max_element(sum.begin(), sum.end()) - sum.begin();
                     m_downchirp_power = (m_down_mean * m_down_powers[down_val] + mean * power[down_val]) / 2;
+                    m_downchirp_peak = std::min(m_down_powers[down_val], power[down_val]);
                     copy_input(&additional_symbol_samp[0], &in[0], m_samples_per_symbol);
                     symbol_cnt = QUARTER_DOWN;
                     break;
@@ -1115,10 +1116,15 @@ namespace gr
                         volk_32fc_x2_multiply_32fc(&net_ids_samp_dec[0], &net_ids_samp_dec[0], &CFO_frac_correc[0], m_number_of_bins);
                         volk_32fc_x2_multiply_32fc(&net_ids_samp_dec[m_number_of_bins], &net_ids_samp_dec[m_number_of_bins], &CFO_frac_correc[0], m_number_of_bins);
 
+                        std::vector<float> power(m_number_of_bins);
                         netid1 = get_symbol_val(&net_ids_samp_dec[0], &m_downchirp[0]);
                         const float net_id_1_power = bin_power(netid1);
+                        normalized_powers(&power[0]);
+                        const float net_id_1_peak = power[mod(netid1, m_number_of_bins)];
                         netid2 = get_symbol_val(&net_ids_samp_dec[m_number_of_bins], &m_downchirp[0]);
                         const float net_id_2_power = bin_power(netid2);
+                        normalized_powers(&power[0]);
+                        const float net_id_2_peak = power[mod(netid2, m_number_of_bins)];
 
                         // The last symbol is network identifier 1. After a false detection at the end of another frame, only one of
                         // the others can be a symbol of it, and the rest is noise.
@@ -1141,6 +1147,10 @@ namespace gr
                         else if (m_check_sync_words[0])
                             too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
                         too_weak |= m_downchirp_power < min_power;
+                        // When the gain of the receiver falls during the preamble, all these symbols are weak, but still stand out
+                        // from the noise, which falls as well.
+                        if (std::min({net_id_1_peak, net_id_2_peak, m_downchirp_peak}) >= MIN_SYNC_PEAK)
+                            too_weak = false;
                     }
                     one_symbol_off = 0;
 

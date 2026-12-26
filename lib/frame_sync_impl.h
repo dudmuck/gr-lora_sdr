@@ -44,6 +44,7 @@ namespace gr
       static constexpr float MIN_NET_ID_POWER = 0.3f; ///< of each one, relative to the upchirps, for find_disturbed_net_ids()
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
+      static constexpr float MIN_SYNC_PEAK = 4;       ///< of each one, relative to the mean of the bins, to accept a lower power
       uint8_t m_state;                    ///< Current state of the synchronization
       uint32_t m_center_freq;             ///< RF center frequency
       uint32_t m_bw;                      ///< Bandwidth
@@ -104,6 +105,7 @@ namespace gr
       std::vector<float> m_down_powers;   ///< normalized power in each bin of the first downchirp
       float m_down_mean;                  ///< mean power of the bins of the first downchirp
       float m_downchirp_power;            ///< mean power of the two downchirps in the bin down_val
+      float m_downchirp_peak;             ///< power of the weaker one there, relative to the mean of the bins
 
       float m_cfo_frac;                            ///< fractional part of CFO
       float m_cfo_frac_bernier;                    ///< fractional part of CFO using Berniers algo
