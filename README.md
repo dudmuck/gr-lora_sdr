@@ -74,6 +74,8 @@ The receivers use only every n-th sample when the sampling rate is n times the b
 - A signal 200 kHz away: all frames received when it is 42 dB stronger. Without the filter, 6 to 18 dB are enough to lose them all.
 - Frames with other spreading factors on the same channel: no change.
 
+Measured sensitivity, overlaps, false packets and CPU load are in [docs/multi_sf_performance.html](docs/multi_sf_performance.html). GitHub shows only its source, so download it and open it in a browser.
+
 ## Reference
 ### Original publication
 J. Tapparel, O. Afisiadis, P. Mayoraz, A. Balatsoukas-Stimming and A. Burg, "An Open-Source LoRa Physical Layer Prototype on GNU Radio," 2020 IEEE 21st International Workshop on Signal Processing Advances in Wireless Communications (SPAWC), Atlanta, GA, USA, 2020, pp. 1-5.
