@@ -327,19 +327,26 @@ class qa_frame_sync(LoraTestCase):
                 data, _, _ = self._receive(samples, 7, snr=20, tags=tags, soft_decoding=soft_decoding)
                 self.assertEqual(data.count(payload), n_complete)
 
-    def _receive_copies(self, sf, n_frames, snr, disturbed=None):
-        """Number of right frames out of n_frames at different time and carrier frequency offsets."""
+    def _receive_copies(self, *args, **kwargs):
+        return self._receive_copies_with_log(*args, **kwargs)[0]
+
+    def _receive_copies_with_log(self, sf, n_frames, snr, disturbed=None):
+        """Number of right frames out of n_frames at different time and carrier frequency offsets (up to 2 bins), and the
+        logged values. disturbed contains the symbols with another signal that is 6 dB stronger, for one frame after the
+        other."""
         payload, n = b"LoRa!", OS << sf
         frame, rng = self._frame(payload.decode(), sf), np.random.default_rng(sf)
         frames = [np.zeros(20 * n)]
         for i in range(n_frames):
             samples = frame[rng.integers(STEPS)::STEPS]
             samples = samples * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(samples)))
+            upchirp, downchirp = samples[:n].copy(), samples[10 * n:11 * n].copy()
             for wrong in disturbed[i % len(disturbed)] if disturbed else ():
-                samples[wrong * n:(wrong + 1) * n] += 2 * samples[:n] * np.exp(2j * np.pi * rng.uniform() * np.arange(n) / OS)
+                other = downchirp if wrong in (10, 11) else upchirp
+                samples[wrong * n:(wrong + 1) * n] += 2 * other * np.exp(2j * np.pi * rng.uniform() * np.arange(n) / OS)
             frames += [samples, np.zeros(10 * n + rng.integers(n))]
-        data, _, _ = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
-        return data.count(payload)
+        data, _, log = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
+        return data.count(payload), log
 
     def test_017_weak_frames(self):
         """Noise often has the highest bin in some windows of the preamble, but not the highest sum of five windows."""
@@ -355,6 +362,27 @@ class qa_frame_sync(LoraTestCase):
     def test_019_strong_frames(self):
         """Three or four strong symbols are enough for a high sum, but the first estimates need five."""
         self.assertEqual(self._receive_copies(10, 100, 5), 100)
+
+    def test_020_disturbed_network_identifiers(self):
+        """The network identifiers don't have the highest bin, but they are there."""
+        for sf in 7, 9:
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(self._receive_copies(sf, 40, 20, disturbed=[(8,), (9,)]), 38)
+
+    def test_021_disturbed_downchirp(self):
+        """One right downchirp out of two is enough for the integer carrier frequency offset. With a wrong one the time offset
+        is wrong too, and only a part of each symbol is used."""
+        for sf in 7, 9:
+            with self.subTest(sf=sf):
+                n_right, log = self._receive_copies_with_log(sf, 40, 20, disturbed=[(10,), (11,)])
+                self.assertEqual(n_right, 40)
+                self.assertGreaterEqual(np.count_nonzero(abs(log[:, 1]) < 3), 38)  # in bins
+
+    def test_022_noise(self):
+        """The network identifiers must be higher than the noise too, not only similar to what was taken for upchirps."""
+        noise = np.random.default_rng(22).standard_normal((2, 12000000), np.float32)
+        _, headers, _ = self._receive([noise[0] + 1j * noise[1]], 5, sync_word=[0x12])
+        self.assertLessEqual(len(headers), 3)
 
 
 if __name__ == "__main__":

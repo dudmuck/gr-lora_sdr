@@ -433,10 +433,20 @@ namespace gr
             return peak;
         }
 
+        float frame_sync_impl::normalized_powers(float *power) const
+        {
+            float total = 0;
+            volk_32fc_magnitude_squared_32f(power, reinterpret_cast<const gr_complex *>(cx_out), m_number_of_bins);
+            volk_32f_accumulator_s32f(&total, power, m_number_of_bins);
+            volk_32f_s32f_multiply_32f(power, power, total > 0 ? m_number_of_bins / total : 0, m_number_of_bins);
+            return total / m_number_of_bins;
+        }
+
         void frame_sync_impl::init_window_powers()
         {
             m_n_windows = 0;
             m_window_powers.assign(m_n_up_req * m_number_of_bins, 0);
+            m_down_powers.assign(m_number_of_bins, 0);
 
             // The power of noise in a bin is exponentially distributed, so the sum of n windows with a mean power of 1
             // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!).
@@ -468,10 +478,8 @@ namespace gr
             memcpy(&preamble_raw[m_n_windows * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
             copy_input(&preamble_raw_up[m_n_windows * m_samples_per_symbol], samples, m_samples_per_symbol);
 
-            float *power = &m_window_powers[m_n_windows * n_bins], total = 0;
-            volk_32fc_magnitude_squared_32f(power, reinterpret_cast<const gr_complex *>(cx_out), n_bins);
-            volk_32f_accumulator_s32f(&total, power, n_bins);
-            volk_32f_s32f_multiply_32f(power, power, total > 0 ? n_bins / total : 0, n_bins);
+            float *power = &m_window_powers[m_n_windows * n_bins];
+            normalized_powers(power);
             m_n_windows++;
             return power;
         }
@@ -566,6 +574,41 @@ namespace gr
                 return bin == -1 ? 0 : cx_out[bin].r * cx_out[bin].r + cx_out[bin].i * cx_out[bin].i;
             };
             return max_upchirp_power * highest_power(&m_upchirp[0]) > highest_power(&m_downchirp[0]);
+        }
+
+        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *upchirps, const gr_complex *net_id_symbols, int &offset)
+        {
+            std::vector<float> power(m_number_of_bins);
+            const auto power_at = [&](int bin) { return power[mod(bin, m_number_of_bins)]; };
+
+            std::vector<float> up_powers(up_symb_to_use);
+            for (int i = 0; i < up_symb_to_use; i++)
+            {
+                get_symbol_val(&upchirps[i * m_number_of_bins], &m_downchirp[0]);
+                const float mean = normalized_powers(&power[0]);
+                up_powers[i] = mean * std::max({power_at(-1), power_at(0), power_at(1)});
+            }
+            std::sort(up_powers.begin(), up_powers.end());
+            const float up_power = (up_powers[(up_symb_to_use - 1) / 2] + up_powers[up_symb_to_use / 2]) / 2; // the median
+
+            // both identifiers have the same offset
+            float lowest[3], sum[3] = {0, 0, 0}, total[3] = {0, 0, 0};
+            std::fill_n(lowest, 3, std::numeric_limits<float>::max());
+            for (int id = 0; id < 2; id++)
+            {
+                get_symbol_val(&net_id_symbols[id * m_number_of_bins], &m_downchirp[0]);
+                const float mean = normalized_powers(&power[0]);
+                for (int i = 0; i < 3; i++)
+                {
+                    const float normalized = power_at(m_sync_words[id] + i - 1), absolute = mean * normalized;
+                    lowest[i] = std::min(lowest[i], absolute);
+                    total[i] += absolute;
+                    sum[i] += normalized;
+                }
+            }
+            const int best = std::max_element(total, total + 3) - total;
+            offset = best - 1;
+            return lowest[best] >= MIN_NET_ID_POWER * up_power && sum[best] >= MIN_NET_ID_SUM;
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -934,12 +977,19 @@ namespace gr
                 case DOWNCHIRP1:
                 {
                     copy_input(&net_id_samp[2.25 * m_samples_per_symbol], &in[0], 0.25 * m_samples_per_symbol);
+                    get_symbol_val(&symb_corr[0], &m_upchirp[0]);
+                    normalized_powers(&m_down_powers[0]);
                     symbol_cnt = DOWNCHIRP2;
                     break;
                 }
                 case DOWNCHIRP2:
                 {
-                    down_val = get_symbol_val(&symb_corr[0], &m_upchirp[0]);
+                    // noise or another signal can have the highest bin in one of the two downchirps
+                    std::vector<float> power(m_number_of_bins);
+                    get_symbol_val(&symb_corr[0], &m_upchirp[0]);
+                    normalized_powers(&power[0]);
+                    volk_32f_x2_add_32f(&power[0], &power[0], &m_down_powers[0], m_number_of_bins);
+                    down_val = std::max_element(power.begin(), power.end()) - power.begin();
                     copy_input(&additional_symbol_samp[0], &in[0], m_samples_per_symbol);
                     symbol_cnt = QUARTER_DOWN;
                     break;
@@ -1049,6 +1099,16 @@ namespace gr
 
                         netid1 = get_symbol_val(&net_ids_samp_dec[0], &m_downchirp[0]);
                         netid2 = get_symbol_val(&net_ids_samp_dec[m_number_of_bins], &m_downchirp[0]);
+
+                        // noise or another signal can have the highest bin
+                        int offset;
+                        if (m_check_sync_words[0] && m_check_sync_words[1] &&
+                            (abs(symbol_distance(m_sync_words[0], netid1)) > 2 || abs(symbol_distance(m_sync_words[1], netid2)) > 2) &&
+                            find_disturbed_net_ids(&corr_preamb[0], &net_ids_samp_dec[0], offset))
+                        {
+                            netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
+                            netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
+                        }
                     }
                     one_symbol_off = 0;
 
