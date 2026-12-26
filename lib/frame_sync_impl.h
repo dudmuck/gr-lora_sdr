@@ -213,8 +213,11 @@ namespace gr
 
       /**
           *  \brief  True when the present symbol symb_corr is a downchirp rather than an upchirp with any value
+          *
+          *  @param  max_upchirp_power
+          *          The highest power as an upchirp has to be below this many times the highest one as a downchirp
           */
-      bool is_downchirp();
+      bool is_downchirp(float max_upchirp_power = 1);
 
       /**
           *  \brief  Number of network identifiers before the present symbol that were counted as additional upchirps, because

@@ -283,6 +283,20 @@ class qa_frame_sync(LoraTestCase):
         _, info, _ = self._receive(frames, sf, snr=20, sync_word=[sync_word])
         self.assertEqual(info, [])
 
+    def test_015_downchirps_of_another_sync_word(self):
+        """At SF5, the first symbol of 0x41 and both of 0x44 are the same as in the preamble. The receiver can take the
+        downchirps and the symbols after them for the network identifiers then, often with the same value twice as in 0x33."""
+        sf = 5
+        n = OS << sf
+        pad = np.zeros(20 * n)
+        frames = [pad]
+        for other in 0x41, 0x44:
+            frame = self._frame("wrong", sf, sync_word=[other])[::STEPS]
+            for cfo, offset in itertools.product(np.arange(-2, 2, 0.25), (0, 10, 20, 30)):  # in bins and chips
+                frames += [np.zeros(offset * OS), frame * np.exp(2j * np.pi * cfo / n * np.arange(len(frame))), pad]
+        _, info, _ = self._receive(frames, sf, snr=20, sync_word=[0x33])
+        self.assertEqual(info, [])
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
