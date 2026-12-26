@@ -166,6 +166,16 @@ namespace gr
       int merge_split_peak(int peak) const;
 
       /**
+          *  \brief  Number of the last windows that can belong to the same preamble as a new one. Another signal, like a
+          *          frame with another spreading factor, can move the highest bin of an upchirp a little. The new window
+          *          therefore has to be within one bin of the last one, or all of them within one bin of a common value.
+          *
+          *  \param  bin
+          *          The highest bin of the new window, -1 without signal
+          */
+      int matching_windows(int bin) const;
+
+      /**
           *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
           */
       uint32_t raw_up_index(int window) const;
