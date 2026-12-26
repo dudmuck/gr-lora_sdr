@@ -297,6 +297,36 @@ class qa_frame_sync(LoraTestCase):
         _, info, _ = self._receive(frames, sf, snr=20, sync_word=[0x33])
         self.assertEqual(info, [])
 
+    def test_016_spreading_factor_from_tags_at_any_sample(self):
+        """The samples up to a new_frame tag are for the old spreading factor, those from there on for the new one. A frame
+        that isn't complete at the tag doesn't disturb the next ones."""
+        payload, samples, tags, n_complete = b"LoRa!", [np.zeros(1000)], [], 0
+        frames = {}
+        for sf in 5, 6, 7, 9:
+            frame = self._frame(payload.decode(), sf)[::STEPS]
+            frames[sf] = frame[:np.flatnonzero(np.abs(frame) > 0.5)[-1] + 1]  # without the zeros after it
+
+        def add_tag(offset, sf):
+            tag = gr.tag_t()
+            tag.offset, tag.key, tag.value = offset, pmt.intern("new_frame"), pmt.to_pmt({"sf": sf})
+            tags.append(tag)
+
+        for sf, before, after, symbols in (  # samples before and after the tag, and symbols of the frame, None for all
+                (9, 1111, 2222, None), (5, 3333, 777, None), (7, 0, 0, None), (6, 4321, 0, None), (9, 0, 99, 5),
+                (7, 0, 1234, 15), (9, 0, 0, None), (5, 0, 0, 23), (9, 0, 0, 22.5), (5, 0, 555, None), (7, 1, 1, None)):
+            samples.append(np.zeros(before))
+            add_tag(sum(map(len, samples)), sf)
+            samples.append(np.zeros(after))
+            if symbols is None:
+                add_tag(sum(map(len, samples)) + len(frames[sf]) // 2 + 7, sf)  # changes nothing
+                n_complete += 1
+            samples.append(frames[sf][:None if symbols is None else int(symbols * (OS << sf))])
+        samples.append(np.zeros(20 * OS << 9))
+        for soft_decoding in False, True:
+            with self.subTest(soft_decoding=soft_decoding):
+                data, _, _ = self._receive(samples, 7, snr=20, tags=tags, soft_decoding=soft_decoding)
+                self.assertEqual(data.count(payload), n_complete)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
