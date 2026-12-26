@@ -610,6 +610,12 @@ namespace gr
         void frame_sync_impl::set_sf(int sf)
         {
             m_sf = sf;
+            // the windows stored so far have another length
+            m_state = DETECT;
+            symbol_cnt = 0;
+            k_hat = 0;
+            m_sto_frac = 0;
+
             set_sync_words();
             m_number_of_bins = (uint32_t)(1u << m_sf);
             m_samples_per_symbol = m_number_of_bins * m_os_factor;
@@ -626,6 +632,10 @@ namespace gr
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
 
+            delete[] cx_in;
+            delete[] cx_out;
+            kiss_fft_free(m_kiss_fft_cfg);
+            m_kiss_fft_cfg = kiss_fft_alloc(m_number_of_bins, 0, 0, 0);
             cx_in = new kiss_fft_cpx[m_number_of_bins];
             cx_out = new kiss_fft_cpx[m_number_of_bins];
             set_output_multiple(m_number_of_bins);
@@ -671,7 +681,11 @@ namespace gr
                     pmt::pmt_t err = pmt::string_to_symbol("error");
 
                     int sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), err));
-                    set_sf(sf);
+                    if (sf != m_sf) // the same tag comes again when no input is consumed
+                    {
+                        set_sf(sf);
+                        return 0; // the next call has enough input for a symbol of this length
+                    }
 
                     // std::cout<<"\nhamming_cr "<<tags[0].offset<<" - cr: "<<(int)m_cr<<"\n";
                 }

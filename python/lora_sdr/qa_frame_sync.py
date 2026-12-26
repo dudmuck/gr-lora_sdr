@@ -39,7 +39,7 @@ class qa_frame_sync(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
-    def _receive(self, frames, sf, snr=None, **kwargs):
+    def _receive(self, frames, sf, snr=None, tags=(), **kwargs):
         """Payload bytes, frame information of the headers and logged values of a receiver for 8 preamble symbols. All
         frames in one flowgraph, as GNU Radio doesn't free the buffers of a receiver and their number is limited."""
         samples = np.concatenate(frames)
@@ -47,7 +47,7 @@ class qa_frame_sync(LoraTestCase):
             rng = np.random.default_rng(1)
             noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
             samples = samples + noise * np.sqrt(0.5 * 10 ** (-snr / 10))
-        src = blocks.vector_source_c(samples.astype(np.complex64), False)
+        src = blocks.vector_source_c(samples.astype(np.complex64), False, 1, tags)
         rx = lora_sdr.lora_sdr_lora_rx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=OS * BW, sf=sf, ldro_mode=0,
                                        print_rx=[False, False], **kwargs)
         sink, symbols, log = blocks.vector_sink_b(), blocks.vector_sink_c(), blocks.vector_sink_f()
@@ -233,6 +233,17 @@ class qa_frame_sync(LoraTestCase):
                 # the highest possible center frequency, as this signal has no clock offset
                 data, _, _ = self._receive(frames, sf, snr=20, sync_word=[symbol, 16], center_freq=4000000000)
                 self.assertEqual(data, payload * len(cfos) * len(offsets))
+
+    def test_012_spreading_factor_from_a_tag(self):
+        """A new_frame tag on the first sample of a window changes the spreading factor."""
+        payload = b"LoRa!"
+        for sf, new_sf in (7, 9), (9, 7), (7, 5), (7, 7):
+            with self.subTest(sf=sf, new_sf=new_sf):
+                tag = gr.tag_t()
+                tag.key, tag.value = pmt.intern("new_frame"), pmt.to_pmt({"sf": new_sf})
+                frame, pad = self._frame(payload.decode(), new_sf)[::STEPS], np.zeros(20 * OS << new_sf)
+                data, _, _ = self._receive([pad, frame, pad, frame, pad], sf, snr=20, tags=[tag])
+                self.assertEqual(data, payload * 2)
 
 
 if __name__ == "__main__":
