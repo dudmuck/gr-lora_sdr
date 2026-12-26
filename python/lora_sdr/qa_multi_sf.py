@@ -126,11 +126,12 @@ class qa_multi_sf(LoraTestCase):
         samples = [np.zeros(3000)]
         for sf in sfs:
             samples += [self._frame(f"with SF{sf}", sf), np.zeros(3000)]
-        for sf in sfs:
-            with self.subTest(sf=sf):
+        for sf, channel_filter in ((5, True), (7, True), (5, False), (7, False)):
+            with self.subTest(sf=sf, channel_filter=channel_filter):
                 tag = gr.tag_t()
                 tag.key, tag.value = pmt.intern("new_frame"), pmt.to_pmt({"sf": sf})
-                frames, _ = self._receive_multi(np.concatenate(samples), len(sfs), sfs=sfs, tags=[tag])
+                frames, _ = self._receive_multi(np.concatenate(samples), len(sfs), sfs=sfs, tags=[tag],
+                                                channel_filter=channel_filter)
                 self.assertEqual(sorted(frames), [(sf, 1, True, f"with SF{sf}") for sf in sfs])
 
     def test_007_channel_filter_noise(self):
@@ -192,10 +193,13 @@ class qa_multi_sf(LoraTestCase):
                                                 center_freq=4000000000, channel_filter=True)
                 self.assertEqual(sorted(frames), sorted(expected))
 
-    def test_010_channel_filter_without_oversampling(self):
-        """There is nothing to filter when the sampling rate is the bandwidth."""
-        rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=BW, sfs=(7,), print_rx=False, channel_filter=True)
-        self.assertEqual(rx.input_buffer.name(), "copy")
+    def test_010_channel_filter_default(self):
+        """The filter is on by default, but there is nothing to filter when the sampling rate is the bandwidth."""
+        for samp_rate, kwargs, name in ((2 * BW, {}, "fft_filter_ccf"), (BW, {}, "copy"),
+                                        (2 * BW, {"channel_filter": False}, "copy")):
+            with self.subTest(samp_rate=samp_rate, **kwargs):
+                rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=samp_rate, sfs=(7,), print_rx=False, **kwargs)
+                self.assertEqual(rx.input_buffer.name(), name)
 
 
 if __name__ == "__main__":

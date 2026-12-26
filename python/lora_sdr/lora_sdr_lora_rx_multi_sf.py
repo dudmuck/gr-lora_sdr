@@ -33,8 +33,8 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
     spreading factor. Tags in the input are ignored.
 
     channel_filter puts a low-pass filter in front of the receivers. They use only every (samp_rate / bw)-th sample, so
-    without a filter, the noise and all signals in the whole sampled band end up in the channel. It has no effect when
-    samp_rate is bw.
+    without a filter, the noise and all signals in the whole sampled band end up in the channel. Switch it off if the
+    input is filtered already. It has no effect when samp_rate is bw.
 
     Message ports:
         out: the payload, like lora_sdr_lora_rx
@@ -43,7 +43,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,
                  sfs=(5, 6, 7, 8, 9, 10, 11, 12), sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=True,
-                 legacy_sf56=False, invert_iq=False, channel_filter=False):
+                 legacy_sf56=False, invert_iq=False, channel_filter=True):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx_multi_sf",
             gr.io_signature(1, 1, gr.sizeof_gr_complex),

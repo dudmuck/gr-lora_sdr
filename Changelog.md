@@ -2,7 +2,7 @@
 - Add _lora\_rx\_multi\_sf_ (GRC: _LoRa Rx Multi-SF_), which receives several spreading factors without knowing in advance which one comes next. It contains a complete receiver for each of them, so frames with different spreading factors can overlap
     - _crc\_verif_ and _lora\_rx_ have a new message port `pdu`: the payload with a dictionary that contains the spreading factor, coding rate and CRC result. The `frame_info` tags after _header\_decoder_ contain the spreading factor too
     - Tags in its input are ignored, so a `new_frame` tag doesn't change the spreading factor of the receivers
-    - The option `channel_filter` puts a low-pass filter in front of the receivers. At 4 times the bandwidth, they need nearly 6 dB less signal with it
+    - A low-pass filter in front of the receivers keeps noise and other channels out. At 4 times the bandwidth, they need nearly 6 dB less signal with it. It can be switched off with `channel_filter`
 - Add long interleaving, selected with the coding rate values Semtech transceivers use: 5 (4/5LI), 6 (4/6LI) and 7 (4/8LI)
     - Implicit and explicit header, with or without low datarate optimisation. With an explicit header the receiver recognises it from the coding rate in the header
     - _header_ has a new optional parameter `sf`, needed for long interleaving with an explicit header. _hamming\_enc_ and _interleaver_ have a new optional parameter `impl_head`, needed for long interleaving with an implicit header

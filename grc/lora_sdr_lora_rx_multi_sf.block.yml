@@ -83,7 +83,7 @@ parameters:
 -   id: channel_filter
     label: Channel filter
     dtype: bool
-    default: 'False'
+    default: 'True'
 
 inputs:
 -   label: in
@@ -128,7 +128,7 @@ documentation: |-
         - Print frames: Print spreading factor, coding rate, CRC result and payload of each frame in the terminal
         - SX127x SF6 format: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx. Only with implicit header and coding rates 4/4 to 4/8
         - Inverted IQ: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
-        - Channel filter: low-pass filter in front of the receivers. Without it, noise and signals in the whole sampled band end up in the channel, so use it when the sampling rate is higher than the bandwidth, unless the input is filtered already
+        - Channel filter: low-pass filter in front of the receivers. Without it, noise and signals in the whole sampled band end up in the channel, so switch it off only if the input is filtered already. It has no effect when the sampling rate is the bandwidth
     Inputs:
         - in: Stream of complex samples
     Outputs
