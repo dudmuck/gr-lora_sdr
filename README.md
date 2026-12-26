@@ -52,7 +52,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 - The newer format with an SX1262, an LR1110 and an LR2021: coding rates 1 to 7, both header modes
 - `legacy_sf56` at SF6 with an SX1272: coding rates 1 to 4; and with the SX127x compatible mode of the LR1110 and LR2021
 
-The two sync word symbols wrap at 2^SF, so below SF7 different sync words can look the same (0x12 and 0x56 at SF5). Those where the first symbol or both wrap to 0 (0x42 and 0x44 at SF5) are only tested in simulations. The SX1262 we tested lost some packets when only the second symbol was 0, as with 0x34 at SF5, also packets sent by an LR1110 or LR2021. An LR1110 received the same signals without loss.
+The two sync word symbols wrap at 2^SF, so below SF7 different sync words can look the same (0x12 and 0x56 at SF5). Those where the first symbol or both wrap to 0 can be received too: checked with packets of an LR1110 and an LR2021 with 0x42 and 0x44 at SF5, and 0x81 at SF6. The SX1262 we tested lost some packets when only the second symbol was 0, as with 0x34 at SF5, also packets sent by an LR1110 or LR2021. An LR1110 received the same signals without loss.
 
 With an SX1272 at SF6, use sync words with both digits between 1 and 7, such as 0x12 or 0x34. The one we tested received no packets when either symbol was 0, and it sends the symbol of a digit from 8 on mostly outside the channel.
 
