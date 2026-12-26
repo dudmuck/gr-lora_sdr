@@ -164,6 +164,21 @@ class qa_frame_sync(LoraTestCase):
         data, _, _ = self._receive(frames, sf, snr=20)
         self.assertEqual(data, b"right")
 
+    def test_008_preamble_symbols_around_a_bin(self):
+        """A preamble is also detected when its symbols are one bin above and below the right one, as with a stronger frame
+        of another spreading factor. The difference from one symbol to the next can then be two."""
+        sf, offsets = 7, range(0, 128, 8)  # in chips
+        n = OS << sf
+        frame = self._frame("LoRa!", sf)[::STEPS]
+        frame = np.concatenate((np.tile(frame[:n], 4), frame))
+        for i, shift in enumerate((0, 0, 1, -1, 0, 0, 1, -1)):
+            frame[i * n:(i + 1) * n] *= np.exp(2j * np.pi * shift / n * np.arange(n))
+        frames = [np.zeros(20 * n)]
+        for offset in offsets:
+            frames += [frame, np.zeros(16 * n + offset * OS + -len(frame) % n)]
+        _, info, _ = self._receive(frames, sf, snr=20)
+        self.assertEqual(len(info), len(offsets))
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)

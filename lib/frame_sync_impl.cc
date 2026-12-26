@@ -69,7 +69,7 @@ namespace gr
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
 
             bin_idx = 0;
-            symbol_cnt = 1;
+            symbol_cnt = 0;
             k_hat = 0;
             preamb_up_vals.resize(m_n_up_req, 0);
             frame_cnt = 0;
@@ -356,6 +356,25 @@ namespace gr
             return peak;
         }
 
+        int frame_sync_impl::matching_windows(int bin) const
+        {
+            if (bin == -1 || symbol_cnt == 0 || preamb_up_vals[symbol_cnt - 1] == -1)
+                return 0;
+            if (abs(symbol_distance(bin, preamb_up_vals[symbol_cnt - 1])) <= 1)
+                return symbol_cnt;
+
+            int lowest = 0, highest = 0, n = 0;
+            for (; n < symbol_cnt; n++)
+            {
+                const int distance = symbol_distance(bin, preamb_up_vals[symbol_cnt - 1 - n]);
+                lowest = std::min(lowest, distance);
+                highest = std::max(highest, distance);
+                if (highest - lowest > 2)
+                    break;
+            }
+            return n;
+        }
+
         uint32_t frame_sync_impl::raw_up_index(int window) const
         {
             return m_samples_per_symbol * (m_n_up_req + window) - m_os_factor * k_hat - m_os_factor / 2;
@@ -430,7 +449,7 @@ namespace gr
             if (m_invalid_header)
             {
                 m_state = DETECT;
-                symbol_cnt = 1;
+                symbol_cnt = 0;
                 k_hat = 0;
                 m_sto_frac = 0;
                 m_symb_numb = 0;
@@ -570,25 +589,21 @@ namespace gr
             {
                 bin_idx_new = merge_split_peak(get_symbol_val(&in_down[0], &m_downchirp[0]));
 
-                if (abs(mod(abs(bin_idx_new - bin_idx) + 1, m_number_of_bins) - 1) <= 1 && bin_idx_new != -1) // look for consecutive reference upchirps(with a margin of ±1)
+                // look for consecutive reference upchirps, and only keep the previous windows that match the new one
+                const int matching = matching_windows(bin_idx_new);
+                if (matching < symbol_cnt)
                 {
-                    if (symbol_cnt == 1 && bin_idx != -1)
-                        preamb_up_vals[0] = bin_idx;
-
-                    preamb_up_vals[symbol_cnt] = bin_idx_new;
-                    memcpy(&preamble_raw[m_number_of_bins * symbol_cnt], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                    copy_input(&preamble_raw_up[m_samples_per_symbol * symbol_cnt], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
-
-                    symbol_cnt++;
+                    const int dropped = symbol_cnt - matching;
+                    std::copy_n(preamb_up_vals.begin() + dropped, matching, preamb_up_vals.begin());
+                    std::copy_n(preamble_raw.begin() + dropped * m_number_of_bins, matching * m_number_of_bins, preamble_raw.begin());
+                    std::copy_n(preamble_raw_up.begin() + dropped * m_samples_per_symbol, matching * m_samples_per_symbol, preamble_raw_up.begin());
+                    symbol_cnt = matching;
                 }
-                else
-                {
-                    memcpy(&preamble_raw[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                    copy_input(&preamble_raw_up[0], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
+                preamb_up_vals[symbol_cnt] = bin_idx_new;
+                memcpy(&preamble_raw[m_number_of_bins * symbol_cnt], &in_down[0], m_number_of_bins * sizeof(gr_complex));
+                copy_input(&preamble_raw_up[m_samples_per_symbol * symbol_cnt], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
+                symbol_cnt++;
 
-                    symbol_cnt = 1;
-                }
-                bin_idx = bin_idx_new;
                 if (symbol_cnt == (int)(m_n_up_req))
                 {
                     additional_upchirps = 0;
@@ -783,7 +798,7 @@ namespace gr
                     if (!net_id_in_buffer)
                     {
                         m_state = DETECT;
-                        symbol_cnt = 1;
+                        symbol_cnt = 0;
                         items_to_output = 0;
                         k_hat = 0;
                         m_sto_frac = 0;
@@ -837,7 +852,7 @@ namespace gr
                             if (!one_symbol_off)
                             {
                                 m_state = DETECT;
-                                symbol_cnt = 1;
+                                symbol_cnt = 0;
                                 items_to_output = 0;
                                 k_hat = 0;
                                 m_sto_frac = 0;
@@ -847,7 +862,7 @@ namespace gr
                         else
                         {
                             m_state = DETECT;
-                            symbol_cnt = 1;
+                            symbol_cnt = 0;
                             items_to_output = 0;
                             k_hat = 0;
                             m_sto_frac = 0;
@@ -862,7 +877,7 @@ namespace gr
                         if (abs(net_id_drift) > 1) // wrong id 2
                         {
                             m_state = DETECT;
-                            symbol_cnt = 1;
+                            symbol_cnt = 0;
                             items_to_output = 0;
                             k_hat = 0;
                             m_sto_frac = 0;
@@ -997,7 +1012,7 @@ namespace gr
                 else
                 {
                     m_state = DETECT;
-                    symbol_cnt = 1;
+                    symbol_cnt = 0;
                     items_to_consume = m_samples_per_symbol;
                     items_to_output = 0;
                     k_hat = 0;
