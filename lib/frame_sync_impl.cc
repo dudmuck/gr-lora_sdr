@@ -3,6 +3,8 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <limits>
 #include <vector>
 #include <gnuradio/io_signature.h>
@@ -68,6 +70,7 @@ namespace gr
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
 
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
+            init_window_powers();
 
             bin_idx = 0;
             symbol_cnt = 0;
@@ -419,19 +422,107 @@ namespace gr
             return sig_en ? (std::distance(std::begin(fft_mag), std::max_element(std::begin(fft_mag), std::end(fft_mag)))) : -1;
         }
 
-        int frame_sync_impl::merge_split_peak(int peak) const
+        int frame_sync_impl::merge_split_peak(int peak, const float *power) const
         {
             if (peak < 0)
                 return peak;
 
-            const auto power = [this](int bin) {
-                const kiss_fft_cpx &x = cx_out[mod(bin, m_number_of_bins)];
-                return x.r * x.r + x.i * x.i;
-            };
             for (int step : {-1, 1})
-                if (power(peak + 2 * step) > power(peak) / 2)
+                if (power[mod(peak + 2 * step, m_number_of_bins)] > power[peak] / 2)
                     return mod(peak + step, m_number_of_bins);
             return peak;
+        }
+
+        void frame_sync_impl::init_window_powers()
+        {
+            m_n_windows = 0;
+            m_window_powers.assign(m_n_up_req * m_number_of_bins, 0);
+
+            // The power of noise in a bin is exponentially distributed, so the sum of n windows with a mean power of 1
+            // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!).
+            double low = m_n_up_req, high = 20 * m_n_up_req + 50;
+            for (int i = 0; i < 40; i++)
+            {
+                const double x = (low + high) / 2;
+                double term = 1, sum = 1;
+                for (int k = 1; k < m_n_up_req; k++)
+                {
+                    term *= x / k;
+                    sum += term;
+                }
+                (m_number_of_bins * std::exp(-x) * sum > FALSE_SUM_RATE ? low : high) = x;
+            }
+            m_min_power_sum = high;
+        }
+
+        const float *frame_sync_impl::store_window(const gr_complex *samples)
+        {
+            const int n_bins = m_number_of_bins;
+            if (m_n_windows == m_n_up_req)
+            { // drop the oldest one
+                std::copy(m_window_powers.begin() + n_bins, m_window_powers.end(), m_window_powers.begin());
+                std::copy_n(preamble_raw.begin() + n_bins, (m_n_windows - 1) * n_bins, preamble_raw.begin());
+                std::copy_n(preamble_raw_up.begin() + m_samples_per_symbol, (m_n_windows - 1) * m_samples_per_symbol, preamble_raw_up.begin());
+                m_n_windows--;
+            }
+            memcpy(&preamble_raw[m_n_windows * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
+            copy_input(&preamble_raw_up[m_n_windows * m_samples_per_symbol], samples, m_samples_per_symbol);
+
+            float *power = &m_window_powers[m_n_windows * n_bins], total = 0;
+            volk_32fc_magnitude_squared_32f(power, reinterpret_cast<const gr_complex *>(cx_out), n_bins);
+            volk_32f_accumulator_s32f(&total, power, n_bins);
+            volk_32f_s32f_multiply_32f(power, power, total > 0 ? n_bins / total : 0, n_bins);
+            m_n_windows++;
+            return power;
+        }
+
+        int frame_sync_impl::common_peak() const
+        {
+            const int n = m_n_up_req, n_bins = m_number_of_bins;
+            if (m_n_windows < n)
+                return -1;
+
+            // One window with a high peak must not be enough. This is 1.5 times the share of a window at the minimum.
+            const float limit = 1.5f * m_min_power_sum / n;
+            std::vector<float> sum(n_bins, 0), limited_sum(n_bins, 0);
+            for (int i = 0; i < n; i++)
+                for (int bin = 0; bin < n_bins; bin++)
+                {
+                    const float power = m_window_powers[i * n_bins + bin];
+                    sum[bin] += power;
+                    limited_sum[bin] += std::min(power, limit);
+                }
+            int peak = std::max_element(limited_sum.begin(), limited_sum.end()) - limited_sum.begin();
+            if (limited_sum[peak] < m_min_power_sum)
+                return -1;
+
+            const auto powers_close_to = [&](int bin) { // in each window
+                std::vector<float> powers(n, 0);
+                for (int i = 0; i < n; i++)
+                    for (int step : {-1, 0, 1})
+                        powers[i] = std::max(powers[i], m_window_powers[i * n_bins + mod(bin + step, n_bins)]);
+                return powers;
+            };
+            // The limit makes the bins next to a strong peak as high as the peak, so look for one that is in two windows.
+            const int highest = std::max_element(sum.begin(), sum.end()) - sum.begin();
+            std::vector<float> powers = powers_close_to(highest);
+            std::nth_element(powers.begin(), powers.begin() + 1, powers.end(), std::greater<float>());
+            if (powers[1] > 2 * limit)
+                peak = highest;
+            if (limited_sum[peak] < m_min_power_sum)
+                return -1;
+
+            // When the oldest window doesn't have the peak, the preamble began after it: wait for the next window
+            powers = powers_close_to(peak);
+            const float oldest = powers[0];
+            std::sort(powers.begin() + 1, powers.end());
+            const float median = (powers[n / 2] + powers[(n + 1) / 2]) / 2; // of the others
+            if (oldest < median / 4)
+                return -1;
+
+            for (float &power : limited_sum)
+                power -= n; // the noise
+            return merge_split_peak(peak, &limited_sum[0]);
         }
 
         int frame_sync_impl::matching_windows(int bin) const
@@ -653,6 +744,7 @@ namespace gr
             preamble_raw.resize(m_preamb_len * m_number_of_bins);
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
+            init_window_powers();
 
             delete[] cx_in;
             delete[] cx_out;
@@ -727,31 +819,29 @@ namespace gr
             {
             case DETECT:
             {
-                bin_idx_new = merge_split_peak(get_symbol_val(&in_down[0], &m_downchirp[0]));
+                const int highest_bin = get_symbol_val(&in_down[0], &m_downchirp[0]);
+                bin_idx_new = merge_split_peak(highest_bin, store_window(&in[(int)(m_os_factor / 2)]));
 
-                // look for consecutive reference upchirps, and only keep the previous windows that match the new one
+                // look for consecutive reference upchirps, and only keep the previous values that match the new one
                 const int matching = matching_windows(bin_idx_new);
-                if (matching < symbol_cnt)
-                {
-                    const int dropped = symbol_cnt - matching;
-                    std::copy_n(preamb_up_vals.begin() + dropped, matching, preamb_up_vals.begin());
-                    std::copy_n(preamble_raw.begin() + dropped * m_number_of_bins, matching * m_number_of_bins, preamble_raw.begin());
-                    std::copy_n(preamble_raw_up.begin() + dropped * m_samples_per_symbol, matching * m_samples_per_symbol, preamble_raw_up.begin());
-                    symbol_cnt = matching;
-                }
+                std::copy_n(preamb_up_vals.begin() + symbol_cnt - matching, matching, preamb_up_vals.begin());
+                symbol_cnt = matching;
                 preamb_up_vals[symbol_cnt] = bin_idx_new;
-                memcpy(&preamble_raw[m_number_of_bins * symbol_cnt], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                copy_input(&preamble_raw_up[m_samples_per_symbol * symbol_cnt], &in[(int)(m_os_factor / 2)], m_samples_per_symbol);
                 symbol_cnt++;
 
-                if (symbol_cnt == (int)(m_n_up_req))
+                // noise or another signal can have the highest bin in some of the windows
+                const bool all_match = symbol_cnt == (int)(m_n_up_req);
+                const int peak = all_match ? most_frequent(&preamb_up_vals[0], preamb_up_vals.size()) : common_peak();
+
+                if (peak != -1)
                 {
+                    m_n_windows = 0;
                     additional_upchirps = 0;
                     m_state = SYNC;
                     symbol_cnt = 0;
                     cfo_frac_sto_frac_est = false;
                     up_val = 0;
-                    k_hat = most_frequent(&preamb_up_vals[0], preamb_up_vals.size());
+                    k_hat = peak;
                     // the quarter of a symbol before the next window; it can start in the previous one, which is not in the input any more
                     memcpy(&net_id_samp[0], &preamble_raw_up[raw_up_index(0) - m_samples_per_symbol / 4], m_samples_per_symbol / 4 * sizeof(gr_complex));
 
