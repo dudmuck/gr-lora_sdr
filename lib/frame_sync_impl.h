@@ -41,6 +41,8 @@ namespace gr
       static constexpr float MIN_COHERENCE = 0.9f; ///< of the upchirps, to use them in refine_frac_offsets()
       static constexpr int MAX_DRIFT = 25;         ///< highest carrier drift there, in 1/100 bin per symbol
       static constexpr double FALSE_SUM_RATE = 2e-4; ///< false peaks that common_peak() finds in noise, per window
+      static constexpr float MIN_NET_ID_POWER = 0.3f; ///< of each one, relative to the upchirps, for find_disturbed_net_ids()
+      static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
       uint8_t m_state;                    ///< Current state of the synchronization
       uint32_t m_center_freq;             ///< RF center frequency
       uint32_t m_bw;                      ///< Bandwidth
@@ -98,6 +100,7 @@ namespace gr
       int m_n_windows = 0;                ///< number of consecutive windows stored for the detection, m_n_up_req at most
       std::vector<float> m_window_powers; ///< power in each bin of these windows, with a mean of 1 per window
       float m_min_power_sum;              ///< sum of the powers in a bin that is a peak for common_peak()
+      std::vector<float> m_down_powers;   ///< normalized power in each bin of the first downchirp
 
       float m_cfo_frac;                            ///< fractional part of CFO
       float m_cfo_frac_bernier;                    ///< fractional part of CFO using Berniers algo
@@ -205,6 +208,24 @@ namespace gr
           *          another signal has the highest bin in some of the windows.
           */
       int common_peak() const;
+
+      /**
+          *  \brief  Get the power in each bin of the last get_symbol_val(), divided by their mean. Returns the mean.
+          */
+      float normalized_powers(float *power) const;
+
+      /**
+          *  \brief  Look for the two expected network identifiers when they aren't the highest bins. Returns true when both are
+          *          there, compared with the upchirps and with the noise.
+          *
+          *  \param  upchirps
+          *          The first up_symb_to_use preamble upchirps, after all corrections
+          *  \param  net_id_symbols
+          *          The symbols of the two network identifiers, after all corrections
+          *  \param  offset
+          *          Set to the distance of both from their expected values, -1 to 1
+          */
+      bool find_disturbed_net_ids(const gr_complex *upchirps, const gr_complex *net_id_symbols, int &offset);
 
       /**
           *  \brief  Number of the last windows that can belong to the same preamble as a new one. Another signal, like a
