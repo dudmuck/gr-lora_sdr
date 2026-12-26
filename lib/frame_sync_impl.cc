@@ -454,11 +454,10 @@ namespace gr
 
         bool frame_sync_impl::is_preamble_continued() const
         {
-            if (!m_check_sync_words[0] || bin_idx == -1)
+            if (!m_check_sync_words[0] || bin_idx == -1 || abs(symbol_distance(m_sync_words[0], net_ids[0])) <= 2)
                 return false;
-            const auto is_close = [this](int symbol, int bin) { return abs(symbol_distance(symbol, bin)) <= 2; };
-            return !is_close(m_sync_words[0], net_ids[0]) && !is_close(m_sync_words[1], bin_idx) &&
-                   (is_close(0, bin_idx) || is_close(m_sync_words[0], bin_idx));
+            const int distance = std::min(abs(symbol_distance(0, bin_idx)), abs(symbol_distance(m_sync_words[0], bin_idx)));
+            return distance <= 2 && distance <= abs(symbol_distance(m_sync_words[1], bin_idx));
         }
 
         void frame_sync_impl::count_additional_upchirp()
