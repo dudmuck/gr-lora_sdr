@@ -327,6 +327,35 @@ class qa_frame_sync(LoraTestCase):
                 data, _, _ = self._receive(samples, 7, snr=20, tags=tags, soft_decoding=soft_decoding)
                 self.assertEqual(data.count(payload), n_complete)
 
+    def _receive_copies(self, sf, n_frames, snr, disturbed=None):
+        """Number of right frames out of n_frames at different time and carrier frequency offsets."""
+        payload, n = b"LoRa!", OS << sf
+        frame, rng = self._frame(payload.decode(), sf), np.random.default_rng(sf)
+        frames = [np.zeros(20 * n)]
+        for i in range(n_frames):
+            samples = frame[rng.integers(STEPS)::STEPS]
+            samples = samples * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(samples)))
+            for wrong in disturbed[i % len(disturbed)] if disturbed else ():
+                samples[wrong * n:(wrong + 1) * n] += 2 * samples[:n] * np.exp(2j * np.pi * rng.uniform() * np.arange(n) / OS)
+            frames += [samples, np.zeros(10 * n + rng.integers(n))]
+        data, _, _ = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
+        return data.count(payload)
+
+    def test_017_weak_frames(self):
+        """Noise often has the highest bin in some windows of the preamble, but not the highest sum of five windows."""
+        for sf, snr in (7, -9), (8, -11.5):
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(self._receive_copies(sf, 60, snr), 56)
+
+    def test_018_disturbed_preamble_symbols(self):
+        """There are no five windows in a row with the same highest bin."""
+        self.assertEqual(self._receive_copies(7, 20, 20, disturbed=[(3,), (4,)]), 20)
+        self.assertGreaterEqual(self._receive_copies(7, 40, 20, disturbed=[(2, 6), (3, 7)]), 36)
+
+    def test_019_strong_frames(self):
+        """Three or four strong symbols are enough for a high sum, but the first estimates need five."""
+        self.assertEqual(self._receive_copies(10, 100, 5), 100)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)

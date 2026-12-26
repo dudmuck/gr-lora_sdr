@@ -40,6 +40,7 @@ namespace gr
       };
       static constexpr float MIN_COHERENCE = 0.9f; ///< of the upchirps, to use them in refine_frac_offsets()
       static constexpr int MAX_DRIFT = 25;         ///< highest carrier drift there, in 1/100 bin per symbol
+      static constexpr double FALSE_SUM_RATE = 2e-4; ///< false peaks that common_peak() finds in noise, per window
       uint8_t m_state;                    ///< Current state of the synchronization
       uint32_t m_center_freq;             ///< RF center frequency
       uint32_t m_bw;                      ///< Bandwidth
@@ -94,6 +95,9 @@ namespace gr
       int up_symb_to_use;              ///< number of upchirp symbols to use for CFO and STO frac estimation
       int k_hat;                       ///< integer part of CFO+STO
       std::vector<int> preamb_up_vals; ///< value of the preamble upchirps
+      int m_n_windows = 0;                ///< number of consecutive windows stored for the detection, m_n_up_req at most
+      std::vector<float> m_window_powers; ///< power in each bin of these windows, with a mean of 1 per window
+      float m_min_power_sum;              ///< sum of the powers in a bin that is a peak for common_peak()
 
       float m_cfo_frac;                            ///< fractional part of CFO
       float m_cfo_frac_bernier;                    ///< fractional part of CFO using Berniers algo
@@ -172,12 +176,35 @@ namespace gr
       /**
           *  \brief  A window that starts in the middle of an upchirp contains the halves of two. At some fractional offsets
           *          these cancel each other in the right bin, and the highest one is any of its two neighbours. Returns
-          *          the bin in the middle in this case, otherwise the given one. Uses the FFT of the last get_symbol_val().
+          *          the bin in the middle in this case, otherwise the given one.
           *
           *  \param  peak
-          *          The value get_symbol_val() returned
+          *          The highest bin, or -1
+          *  \param  power
+          *          The power in each bin
           */
-      int merge_split_peak(int peak) const;
+      int merge_split_peak(int peak, const float *power) const;
+
+      /**
+          *  \brief  Set the size and the minimum for common_peak(). Drops the windows stored so far.
+          */
+      void init_window_powers();
+
+      /**
+          *  \brief  Store the present window in preamble_raw, preamble_raw_up and m_window_powers, which contain the last
+          *          m_n_up_req consecutive windows. Uses in_down and the FFT of the last get_symbol_val(). Returns the power in
+          *          each bin.
+          *
+          *  \param  samples
+          *          The samples of the window before the decimation
+          */
+      const float *store_window(const gr_complex *samples);
+
+      /**
+          *  \brief  Return the bin with a peak in the sum of the stored windows, or -1. It finds a preamble also when noise or
+          *          another signal has the highest bin in some of the windows.
+          */
+      int common_peak() const;
 
       /**
           *  \brief  Number of the last windows that can belong to the same preamble as a new one. Another signal, like a
