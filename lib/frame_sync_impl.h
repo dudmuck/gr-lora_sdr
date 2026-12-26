@@ -206,6 +206,23 @@ namespace gr
       bool is_preamble_continued() const;
 
       /**
+          *  \brief  True when the first network identifier is the same symbol as the preamble. It is zero after wrapping at
+          *          2^sf, as with the sync word 0x42 at SF5.
+          */
+      bool is_first_net_id_upchirp() const { return m_check_sync_words[0] && m_sync_words[0] == 0; }
+
+      /**
+          *  \brief  True when the present symbol symb_corr is a downchirp rather than an upchirp with any value
+          */
+      bool is_downchirp();
+
+      /**
+          *  \brief  Number of network identifiers before the present symbol that were counted as additional upchirps, because
+          *          they are the same symbol. The present symbol shows it: the second network identifier or a downchirp.
+          */
+      int net_ids_counted_as_upchirps();
+
+      /**
           *  \brief  Count one more preamble symbol after the detection, and make room in preamble_raw_up after the third one
           */
       void count_additional_upchirp();

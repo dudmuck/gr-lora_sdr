@@ -467,6 +467,27 @@ namespace gr
             return distance <= 2 && distance <= abs(symbol_distance(m_sync_words[1], bin_idx));
         }
 
+        bool frame_sync_impl::is_downchirp()
+        {
+            const auto highest_power = [this](gr_complex *ref_chirp) {
+                const int bin = get_symbol_val(&symb_corr[0], ref_chirp);
+                return bin == -1 ? 0 : cx_out[bin].r * cx_out[bin].r + cx_out[bin].i * cx_out[bin].i;
+            };
+            return highest_power(&m_upchirp[0]) > highest_power(&m_downchirp[0]);
+        }
+
+        int frame_sync_impl::net_ids_counted_as_upchirps()
+        {
+            if (!is_first_net_id_upchirp())
+                return 0;
+            const bool any_second = !m_check_sync_words[1];
+            if ((any_second || is_upchirp(m_sync_words[1])) && is_downchirp())
+                return 2;
+            if (bin_idx == -1 || is_upchirp(bin_idx))
+                return 0;
+            return any_second || abs(symbol_distance(m_sync_words[1], bin_idx)) <= 2 ? 1 : 0;
+        }
+
         void frame_sync_impl::count_additional_upchirp()
         {
             if (additional_upchirps >= 3)
@@ -761,6 +782,23 @@ namespace gr
                     count_additional_upchirp();
                     memcpy(&net_id_samp[0], &net_id_samp[m_samples_per_symbol], m_samples_per_symbol / 4 * sizeof(gr_complex)); // its last quarter
                     symbol_cnt = NET_ID1;
+                }
+                const int n_net_ids = symbol_cnt == NET_ID1 ? net_ids_counted_as_upchirps() : 0;
+                if (n_net_ids > 0)
+                { // go on as if they had been recognized
+                    copy_input(&preamble_raw_up[raw_up_index(additional_upchirps)], &in[0], m_samples_per_symbol + m_os_factor);
+                    memcpy(&net_id_samp[0], &preamble_raw_up[raw_up_index(additional_upchirps - n_net_ids) - m_samples_per_symbol / 4],
+                           (n_net_ids * m_samples_per_symbol + m_samples_per_symbol / 4) * sizeof(gr_complex));
+                    additional_upchirps = std::max(additional_upchirps - n_net_ids, 0);
+                    symbol_cnt = n_net_ids == 1 ? NET_ID2 : DOWNCHIRP1;
+                }
+                if (is_first_net_id_upchirp() && (symbol_cnt == DOWNCHIRP1 || symbol_cnt == DOWNCHIRP2) && !is_downchirp())
+                { // noise, or another sync word whose first network identifier is the second one here
+                    m_state = DETECT;
+                    symbol_cnt = 0;
+                    k_hat = 0;
+                    m_sto_frac = 0;
+                    break;
                 }
                 switch (symbol_cnt)
                 {

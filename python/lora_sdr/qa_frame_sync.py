@@ -245,6 +245,44 @@ class qa_frame_sync(LoraTestCase):
                 data, _, _ = self._receive([pad, frame, pad, frame, pad], sf, snr=20, tags=[tag])
                 self.assertEqual(data, payload * 2)
 
+    def test_013_first_network_identifier_like_a_preamble_symbol(self):
+        """At SF5 and SF6, a symbol of the sync word can be zero because it wraps at 2^sf: the same as in the preamble."""
+        payload, cfos, offsets = b"LoRa!", (-0.4, 0, 0.3), range(0, OS * STEPS, 4)  # cfos in bins
+        for sf, sync_word in (5, 0x42), (5, 0x44), (5, 0x40), (6, 0x81), (6, 0x88):
+            n = OS << sf
+            frame = self._frame(payload.decode(), sf, sync_word=[sync_word])
+            frames = [np.zeros(20 * n)]
+            for cfo, offset in itertools.product(cfos, offsets):
+                samples = frame[offset::STEPS]
+                frames += [samples * np.exp(2j * np.pi * cfo / n * np.arange(len(samples))),
+                           np.zeros(20 * n + offset * n // (OS * STEPS))]
+            for invert_iq in (False, True):
+                with self.subTest(sf=sf, sync_word=hex(sync_word), invert_iq=invert_iq):
+                    samples = np.concatenate(frames)
+                    # the highest possible center frequency, as this signal has no clock offset
+                    data, _, _ = self._receive([samples.conj() if invert_iq else samples], sf, snr=20, sync_word=[sync_word],
+                                               center_freq=4000000000, invert_iq=invert_iq)
+                    self.assertEqual(data, payload * len(cfos) * len(offsets))
+
+    def test_014_wrong_preamble_symbol_or_sync_word_when_the_first_identifier_is_like_the_preamble(self):
+        sf, payload, sync_word = 5, b"LoRa!", 0x42
+        n = OS << sf
+        pad = np.zeros(20 * n)
+        frame = self._frame(payload.decode(), sf, sync_word=[sync_word])[::STEPS]
+        frames = [pad]
+        for wrong, offset in itertools.product((5, 6, 7), (0, 10, 20, 30)):  # offset in chips
+            disturbed = frame.copy()
+            disturbed[wrong * n:(wrong + 1) * n] += 2 * frame[:n] * np.exp(2j * np.pi * 12 / n * np.arange(n))
+            frames += [np.zeros(offset * OS), disturbed, pad]
+        data, _, _ = self._receive(frames, sf, snr=20, sync_word=[sync_word])
+        self.assertEqual(data, payload * 12)
+        # the first symbol of 0x21 is the second one of 0x42
+        frames = [pad]
+        for other, offset in itertools.product((0x21, 0x12, 0x43, 0x22), (0, 10, 20, 30)):
+            frames += [np.zeros(offset * OS), self._frame("wrong", sf, sync_word=[other])[::STEPS], pad]
+        _, info, _ = self._receive(frames, sf, snr=20, sync_word=[sync_word])
+        self.assertEqual(info, [])
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
