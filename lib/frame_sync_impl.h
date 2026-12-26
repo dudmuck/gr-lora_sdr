@@ -191,7 +191,8 @@ namespace gr
 
       /**
           *  \brief  True when the symbol after a wrong first network identifier shows that it was a preamble symbol: it is
-          *          an upchirp again, or the right first network identifier. Uses bin_idx for that symbol.
+          *          an upchirp again, or the right first network identifier, and not closer to the second one. Uses bin_idx
+          *          for that symbol.
           */
       bool is_preamble_continued() const;
 

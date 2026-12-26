@@ -187,20 +187,22 @@ class qa_frame_sync(LoraTestCase):
 
     def test_009_one_wrong_preamble_symbol(self):
         """A preamble symbol that is read wrong after the detection is not the first network identifier, also when it is the
-        last one of the preamble."""
-        sf, payload, preamble_len = 7, b"LoRa!", 12
-        n = OS << sf
-        frame = self._frame(payload.decode(), sf)[::STEPS]
-        frame = np.concatenate((np.tile(frame[:n], preamble_len - 8), frame))
-        for wrong in range(6, preamble_len):
-            with self.subTest(wrong=wrong):
+        last one of the preamble. The second network identifier can be close to a preamble symbol (0x34 is 24 and 0 at SF5),
+        or the same as the first one."""
+        payload, preamble_len = b"LoRa!", 12
+        for sf, sync_word in (7, [0x12]), (5, [0x34]), (7, [0x11]), (7, [16, 2]):
+            n = OS << sf
+            frame = self._frame(payload.decode(), sf, sync_word=sync_word)[::STEPS]
+            frame = np.concatenate((np.tile(frame[:n], preamble_len - 8), frame))
+            wrong_symbols, offsets = range(6, preamble_len), (0, 30, 60, 90)  # in chips
+            frames = [np.zeros(20 * n)]
+            for wrong, offset in itertools.product(wrong_symbols, offsets):
                 disturbed = frame.copy()
-                disturbed[wrong * n:(wrong + 1) * n] += 2 * frame[:n] * np.exp(2j * np.pi * 40 / n * np.arange(n))
-                frames = [np.zeros(20 * n)]
-                for offset in (0, 30, 60, 90):  # in chips
-                    frames += [np.zeros(offset * OS), disturbed, np.zeros(20 * n)]
-                data, _, _ = self._receive(frames, sf, snr=20)
-                self.assertEqual(data, payload * 4)
+                disturbed[wrong * n:(wrong + 1) * n] += 2 * frame[:n] * np.exp(2j * np.pi * 12 / n * np.arange(n))
+                frames += [np.zeros(offset * OS), disturbed, np.zeros(20 * n)]
+            with self.subTest(sf=sf, sync_word=sync_word):
+                data, _, _ = self._receive(frames, sf, snr=20, sync_word=sync_word)
+                self.assertEqual(data, payload * len(wrong_symbols) * len(offsets))
 
     def test_010_during_a_stronger_frame_of_another_sf(self):
         sf, other_sf, level, payload = 5, 9, 4, b"LoRa!"  # level in dB
