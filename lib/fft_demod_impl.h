@@ -35,6 +35,7 @@ namespace gr {
       double m_Pn_est = 0;   // Signal Power estimation updated at each rx symbo
 
       uint32_t m_samples_per_symbol;  ///< Number of samples received per lora symbols
+      uint32_t m_items_required = 1u << MIN_SF; ///< Input for the next call: a frame with a lower SF can start there
       int CFOint; ///< integer part of the CFO
 
       // variable used to perform the FFT demodulation
