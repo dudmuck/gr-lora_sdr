@@ -176,6 +176,17 @@ namespace gr
       int matching_windows(int bin) const;
 
       /**
+          *  \brief  True when the symbol after a wrong first network identifier shows that it was a preamble symbol: it is
+          *          an upchirp again, or the right first network identifier. Uses bin_idx for that symbol.
+          */
+      bool is_preamble_continued() const;
+
+      /**
+          *  \brief  Count one more preamble symbol after the detection, and make room in preamble_raw_up after the third one
+          */
+      void count_additional_upchirp();
+
+      /**
           *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
           */
       uint32_t raw_up_index(int window) const;

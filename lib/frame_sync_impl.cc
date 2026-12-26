@@ -375,6 +375,23 @@ namespace gr
             return n;
         }
 
+        bool frame_sync_impl::is_preamble_continued() const
+        {
+            if (!m_check_sync_words[0] || bin_idx == -1)
+                return false;
+            const auto is_close = [this](int symbol, int bin) { return abs(symbol_distance(symbol, bin)) <= 2; };
+            return !is_close(m_sync_words[0], net_ids[0]) && !is_close(m_sync_words[1], bin_idx) &&
+                   (is_close(0, bin_idx) || is_close(m_sync_words[0], bin_idx));
+        }
+
+        void frame_sync_impl::count_additional_upchirp()
+        {
+            if (additional_upchirps >= 3)
+                std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
+            else
+                additional_upchirps++;
+        }
+
         uint32_t frame_sync_impl::raw_up_index(int window) const
         {
             return m_samples_per_symbol * (m_n_up_req + window) - m_os_factor * k_hat - m_os_factor / 2;
@@ -642,6 +659,12 @@ namespace gr
                 volk_32fc_x2_multiply_32fc(&symb_corr[0], &in_down[0], &CFO_frac_correc[0], m_number_of_bins);
 
                 bin_idx = get_symbol_val(&symb_corr[0], &m_downchirp[0]);
+                if (symbol_cnt == NET_ID2 && is_preamble_continued())
+                { // the window before was an upchirp too, but another signal moved its highest bin
+                    count_additional_upchirp();
+                    memcpy(&net_id_samp[0], &net_id_samp[m_samples_per_symbol], m_samples_per_symbol / 4 * sizeof(gr_complex)); // its last quarter
+                    symbol_cnt = NET_ID1;
+                }
                 switch (symbol_cnt)
                 {
                 case NET_ID1:
@@ -652,10 +675,7 @@ namespace gr
                         if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
                             up_val = up_off;
                         copy_input(&net_id_samp[0], &in[m_samples_per_symbol * 3 / 4], m_samples_per_symbol / 4);
-                        if (additional_upchirps >= 3)
-                            std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
-                        else
-                            additional_upchirps++;
+                        count_additional_upchirp();
                         // one chip more than the window, for the fractional STO
                         copy_input(&preamble_raw_up[raw_up_index(additional_upchirps - 1)], &in[0], m_samples_per_symbol + m_os_factor);
                     }
