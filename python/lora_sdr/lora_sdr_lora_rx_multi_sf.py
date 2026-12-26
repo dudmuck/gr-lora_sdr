@@ -3,7 +3,8 @@
 #
 
 import pmt
-from gnuradio import blocks, gr
+from gnuradio import blocks, filter, gr
+from gnuradio.filter import firdes
 
 from .lora_sdr_lora_rx import lora_sdr_lora_rx
 
@@ -31,6 +32,10 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
     spreading factors can overlap in time. All other parameters are those of lora_sdr_lora_rx, and apply to every
     spreading factor. Tags in the input are ignored.
 
+    channel_filter puts a low-pass filter in front of the receivers. They use only every (samp_rate / bw)-th sample, so
+    without a filter, the noise and all signals in the whole sampled band end up in the channel. It has no effect when
+    samp_rate is bw.
+
     Message ports:
         out: the payload, like lora_sdr_lora_rx
         pdu: the payload as a PDU, with a dictionary that contains sf, cr, pay_len, crc and, if the frame has a CRC, crc_valid
@@ -38,7 +43,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,
                  sfs=(5, 6, 7, 8, 9, 10, 11, 12), sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=True,
-                 legacy_sf56=False, invert_iq=False):
+                 legacy_sf56=False, invert_iq=False, channel_filter=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx_multi_sf",
             gr.io_signature(1, 1, gr.sizeof_gr_complex),
@@ -52,7 +57,12 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
         self.message_port_register_hier_out("pdu")
 
         # frame_sync needs a whole symbol at a time. With a buffer of our own, the block in front doesn't need a larger one.
-        self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
+        if channel_filter and samp_rate > bw:
+            # Wider filters let more noise in. This one still gains almost as much as they do when the carrier is off by
+            # nearly bw / 4, the most frame_sync can correct.
+            self.input_buffer = filter.fft_filter_ccf(1, firdes.low_pass(1, samp_rate, 0.56 * bw, 0.12 * bw))
+        else:
+            self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
         # The port is needed: without it, the call has no effect on a block with any number of outputs.
         self.input_buffer.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
         # A new_frame tag sets the spreading factor of frame_sync, but here each receiver has to keep its own.

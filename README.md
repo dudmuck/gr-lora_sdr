@@ -69,6 +69,11 @@ With an implicit header at SF12, the SX1262 we tested read the first payload sym
 
 \**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate and CRC result. All 8 spreading factors at 125 kHz and 500 kS/s took about 10 % of one core of a desktop CPU. Tested with recordings of an SX1262, an LR1110 and an LR2021 joined to one stream (SF5 to SF10 and SF12): all 93 frames received one after another. With one recording of each spreading factor on top of each other at about the same power, the losses were mostly at SF5, when two or more other frames were on air.
 
+The receivers use only every n-th sample when the sampling rate is n times the bandwidth. Without a filter, the noise and all signals in the whole sampled band therefore end up in the channel. The option _Channel filter_ (`channel_filter`) puts a low-pass filter in front of them. With recorded frames of an LR1110 and an LR2021 at 125 kHz and 500 kS/s, simulated:
+- White noise: SF5 to SF12 need 5.6 to 6.0 dB less signal. With a carrier 28 kHz off, close to the limit of a quarter of the bandwidth, the gain at SF7 and SF10 is 4 to 5 dB.
+- A signal 200 kHz away: all frames received when it is 42 dB stronger. Without the filter, 6 to 18 dB are enough to lose them all.
+- Frames with other spreading factors on the same channel: no change.
+
 ## Reference
 ### Original publication
 J. Tapparel, O. Afisiadis, P. Mayoraz, A. Balatsoukas-Stimming and A. Burg, "An Open-Source LoRa Physical Layer Prototype on GNU Radio," 2020 IEEE 21st International Workshop on Signal Processing Advances in Wireless Communications (SPAWC), Atlanta, GA, USA, 2020, pp. 1-5.

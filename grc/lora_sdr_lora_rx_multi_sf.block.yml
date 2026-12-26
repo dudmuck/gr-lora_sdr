@@ -80,6 +80,10 @@ parameters:
     dtype: bool
     default: 'False'
     hide: part
+-   id: channel_filter
+    label: Channel filter
+    dtype: bool
+    default: 'False'
 
 inputs:
 -   label: in
@@ -101,7 +105,7 @@ templates:
     make: "lora_sdr.lora_sdr_lora_rx_multi_sf( center_freq=int(${ center_freq }), bw=${ bw }, cr=${ cr }, has_crc=${ has_crc},
      impl_head=${ impl_head }, pay_len=${ pay_len }, samp_rate=${samp_rate },
       sfs=${ sfs }, sync_word=${sync_word}, soft_decoding=${ soft_decoding }, ldro_mode=${ldro}, print_rx=${print_rx},
-      legacy_sf56=${legacy_sf56}, invert_iq=${invert_iq})"
+      legacy_sf56=${legacy_sf56}, invert_iq=${invert_iq}, channel_filter=${channel_filter})"
 asserts:
 - ${ (samp_rate/bw).is_integer()}
 - ${ len(sfs) > 0 and len(set(sfs)) == len(sfs) and all(5 <= sf <= 12 for sf in sfs) }
@@ -124,6 +128,7 @@ documentation: |-
         - Print frames: Print spreading factor, coding rate, CRC result and payload of each frame in the terminal
         - SX127x SF6 format: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx. Only with implicit header and coding rates 4/4 to 4/8
         - Inverted IQ: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
+        - Channel filter: low-pass filter in front of the receivers. Without it, noise and signals in the whole sampled band end up in the channel, so use it when the sampling rate is higher than the bandwidth, unless the input is filtered already
     Inputs:
         - in: Stream of complex samples
     Outputs

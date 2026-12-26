@@ -19,8 +19,8 @@ SFS = range(5, 13)
 
 class qa_multi_sf(LoraTestCase):
 
-    def _frame(self, payload, sf, cr=1, **kwargs):
-        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, samp_rate=SAMP_RATE, sf=sf, frame_zero_padd=0,
+    def _frame(self, payload, sf, cr=1, samp_rate=SAMP_RATE, **kwargs):
+        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, samp_rate=samp_rate, sf=sf, frame_zero_padd=0,
                                        **{"has_crc": True, "impl_head": False, **kwargs})
         burst, sink = _Burst([payload]), blocks.vector_sink_c()
         tb = gr.top_block()
@@ -35,14 +35,14 @@ class qa_multi_sf(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
-    def _receive_multi(self, samples, n_frames, snr=20, tags=(), **kwargs):
-        """[(sf, cr, crc_valid, payload)] of the PDUs, and the payloads of the other message port"""
+    def _receive_multi(self, samples, n_frames, snr=20, tags=(), samp_rate=SAMP_RATE, **kwargs):
+        """[(sf, cr, crc_valid, payload)] of the PDUs, and the messages of the other port"""
         rng = np.random.default_rng(1)
-        samples = np.concatenate((samples, np.zeros(10 * SAMP_RATE // BW << 12)))
+        samples = np.concatenate((samples, np.zeros(10 * samp_rate // BW << 12)))
         noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
         samples = samples + noise * np.sqrt(0.5 * 10 ** (-snr / 10))
         source = blocks.vector_source_c(samples.astype(np.complex64), False, 1, tags)
-        rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=SAMP_RATE, print_rx=False, **kwargs)
+        rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=samp_rate, print_rx=False, **kwargs)
         pdus, payloads = blocks.message_debug(), blocks.message_debug()
         tb = gr.top_block()
         tb.connect(source, rx)
@@ -61,7 +61,7 @@ class qa_multi_sf(LoraTestCase):
             payload = bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(i)))).decode(errors="replace")
             self.assertEqual(info["pay_len"], len(payload))
             frames.append((info["sf"], info["cr"], info.get("crc_valid"), payload))
-        return frames, [pmt.symbol_to_string(payloads.get_message(i)) for i in range(payloads.num_messages())]
+        return frames, [payloads.get_message(i) for i in range(payloads.num_messages())]
 
     def test_001_one_after_another(self):
         gap, samples, expected = np.zeros(3000), [np.zeros(12345)], []
@@ -71,7 +71,7 @@ class qa_multi_sf(LoraTestCase):
             expected.append(frame)
         frames, payloads = self._receive_multi(np.concatenate(samples), len(expected))
         self.assertEqual(sorted(frames), sorted(expected))
-        self.assertEqual(sorted(payloads), sorted(frame[3] for frame in expected))
+        self.assertEqual(sorted(map(pmt.symbol_to_string, payloads)), sorted(frame[3] for frame in expected))
 
     def test_002_overlapping(self):
         """The frames of all other spreading factors arrive during the one with the slowest."""
@@ -132,6 +132,70 @@ class qa_multi_sf(LoraTestCase):
                 tag.key, tag.value = pmt.intern("new_frame"), pmt.to_pmt({"sf": sf})
                 frames, _ = self._receive_multi(np.concatenate(samples), len(sfs), sfs=sfs, tags=[tag])
                 self.assertEqual(sorted(frames), [(sf, 1, True, f"with SF{sf}") for sf in sfs])
+
+    def test_007_channel_filter_noise(self):
+        """Without a filter, the noise in the whole sampled band counts, here 4 times the bandwidth."""
+        samp_rate, sfs = 4 * BW, (7, 8)
+        samples, expected = [np.zeros(3000)], []
+        for i in range(5):
+            for sf, amplitude in ((7, 10 ** (2.7 / 20)), (8, 1)):
+                expected.append((sf, 1, True, f"frame {i} with SF{sf}"))
+                samples += [amplitude * self._frame(expected[-1][3], sf, samp_rate=samp_rate), np.zeros(3000)]
+        for channel_filter in (False, True):
+            with self.subTest(channel_filter=channel_filter):
+                # -9 dB in the channel for SF8, 3 dB from the limits with and without a filter
+                frames, _ = self._receive_multi(np.concatenate(samples), len(expected) if channel_filter else 0,
+                                                snr=-15, samp_rate=samp_rate, sfs=sfs, soft_decoding=True,
+                                                channel_filter=channel_filter)
+                received = sorted(set(frames) & set(expected))
+                if channel_filter:
+                    self.assertEqual(received, sorted(expected))
+                else:
+                    self.assertLess(len(received), 4)
+
+    def test_008_channel_filter_other_channels(self):
+        """Signals on other channels neither disturb the frames nor are received."""
+        samp_rate, sfs = 4 * BW, (7, 9)
+        wanted = [(sf, 1, True, f"wanted SF{sf}") for sf in (7, 9, 7)]
+        samples = [np.zeros(3000)]
+        for sf, _, _, payload in wanted:
+            samples += [self._frame(payload, sf, samp_rate=samp_rate), np.zeros(3000)]
+        samples = np.concatenate(samples)
+        other = np.concatenate([self._frame(f"other channel {i}", 7 + 2 * (i % 2), samp_rate=samp_rate)
+                                for i in range(8)])
+        self.assertGreater(len(other), len(samples))
+        for channel in (-200000, 200000, 2 * BW):
+            shift = np.exp(2j * np.pi * channel / samp_rate * np.arange(len(samples)))
+            for channel_filter in (False, True):
+                with self.subTest(channel=channel, channel_filter=channel_filter):
+                    frames, _ = self._receive_multi(samples + 10 * other[:len(samples)] * shift,
+                                                    len(wanted) if channel_filter else 0, samp_rate=samp_rate, sfs=sfs,
+                                                    channel_filter=channel_filter)
+                    if channel_filter:
+                        self.assertEqual(sorted(frames), sorted(wanted))
+                    else:
+                        self.assertNotEqual(sorted(frames), sorted(wanted))
+
+    def test_009_channel_filter_carrier_offset(self):
+        """The filter lets frames through whose carrier is off by nearly a quarter of the bandwidth."""
+        samp_rate, sfs = 4 * BW, (5, 7, 10)
+        expected = [(sf, 1, True, f"SF{sf} off channel") for sf in sfs]
+        samples = [np.zeros(3000)]
+        for sf, _, _, payload in expected:
+            samples += [self._frame(payload, sf, samp_rate=samp_rate), np.zeros(3000)]
+        samples = np.concatenate(samples)
+        for offset in (-0.22, 0.22):
+            with self.subTest(offset=offset):
+                # the higher the carrier frequency, the smaller the clock offset frame_sync expects: there is none here
+                shift = np.exp(2j * np.pi * offset * BW / samp_rate * np.arange(len(samples)))
+                frames, _ = self._receive_multi(samples * shift, len(expected), samp_rate=samp_rate, sfs=sfs,
+                                                center_freq=4000000000, channel_filter=True)
+                self.assertEqual(sorted(frames), sorted(expected))
+
+    def test_010_channel_filter_without_oversampling(self):
+        """There is nothing to filter when the sampling rate is the bandwidth."""
+        rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=BW, sfs=(7,), print_rx=False, channel_filter=True)
+        self.assertEqual(rx.input_buffer.name(), "copy")
 
 
 if __name__ == "__main__":
