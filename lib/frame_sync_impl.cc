@@ -467,13 +467,13 @@ namespace gr
             return distance <= 2 && distance <= abs(symbol_distance(m_sync_words[1], bin_idx));
         }
 
-        bool frame_sync_impl::is_downchirp()
+        bool frame_sync_impl::is_downchirp(float max_upchirp_power)
         {
             const auto highest_power = [this](gr_complex *ref_chirp) {
                 const int bin = get_symbol_val(&symb_corr[0], ref_chirp);
                 return bin == -1 ? 0 : cx_out[bin].r * cx_out[bin].r + cx_out[bin].i * cx_out[bin].i;
             };
-            return highest_power(&m_upchirp[0]) > highest_power(&m_downchirp[0]);
+            return max_upchirp_power * highest_power(&m_upchirp[0]) > highest_power(&m_downchirp[0]);
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -792,8 +792,12 @@ namespace gr
                     additional_upchirps = std::max(additional_upchirps - n_net_ids, 0);
                     symbol_cnt = n_net_ids == 1 ? NET_ID2 : DOWNCHIRP1;
                 }
-                if (is_first_net_id_upchirp() && (symbol_cnt == DOWNCHIRP1 || symbol_cnt == DOWNCHIRP2) && !is_downchirp())
-                { // noise, or another sync word whose first network identifier is the second one here
+                // Noise, or another sync word: its first network identifier is the second one here, or its downchirps and the symbols
+                // after them were taken for the network identifiers, and the header is here instead of the downchirps. The limit
+                // of 2 keeps weak frames, where the downchirp can be a bit lower than the highest noise.
+                if ((is_first_net_id_upchirp() && (symbol_cnt == DOWNCHIRP1 || symbol_cnt == DOWNCHIRP2) && !is_downchirp()) ||
+                    (symbol_cnt == DOWNCHIRP2 && !is_downchirp(2)))
+                {
                     m_state = DETECT;
                     symbol_cnt = 0;
                     k_hat = 0;
