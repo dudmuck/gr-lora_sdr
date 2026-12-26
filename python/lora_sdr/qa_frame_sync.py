@@ -364,10 +364,11 @@ class qa_frame_sync(LoraTestCase):
         self.assertEqual(self._receive_copies(10, 100, 5), 100)
 
     def test_020_disturbed_network_identifiers(self):
-        """The network identifiers don't have the highest bin, but they are there."""
+        """The network identifiers don't have the highest bin, but they are there. Some frames are rejected as the other signal
+        looks like a network identifier of another sync word."""
         for sf in 7, 9:
             with self.subTest(sf=sf):
-                self.assertGreaterEqual(self._receive_copies(sf, 40, 20, disturbed=[(8,), (9,)]), 38)
+                self.assertGreaterEqual(self._receive_copies(sf, 40, 20, disturbed=[(8,), (9,)]), 36)
 
     def test_021_disturbed_downchirp(self):
         """One right downchirp out of two is enough for the integer carrier frequency offset. With a wrong one the time offset
@@ -475,6 +476,24 @@ class qa_frame_sync(LoraTestCase):
             for payload, (name, _) in zip(payloads, gains):
                 with self.subTest(sf=sf, gain=name):
                     self.assertGreaterEqual(data.count(payload), 0.6 * n_frames)
+
+    def test_028_other_sync_word_with_one_disturbed_identifier(self):
+        """The sync word differs in one identifier, and another signal is at the place of the expected one."""
+        n_frames = 20
+        for sf in 5, 7, 9:
+            n, rng = OS << sf, np.random.default_rng(sf)
+            frame = self._frame("LoRa!", sf, sync_word=[0x12])[::STEPS]
+            for sync_word, symbol in (0x13, 9), (0x32, 8):
+                samples = [np.zeros(20 * n)]
+                for _ in range(n_frames):
+                    copy = frame.copy()
+                    expected = frame[:n] * np.exp(2j * np.pi * (3 * 8 / n * np.arange(n) + rng.random()))
+                    copy[symbol * n:(symbol + 1) * n] += 0.8 * expected
+                    samples += [copy, np.zeros(10 * n + rng.integers(n))]
+                for receiver, n_right in (0x12, n_frames), (sync_word, 0):
+                    with self.subTest(sf=sf, disturbed=symbol, receiver=receiver):
+                        data, _, _ = self._receive(samples, sf, snr=20, sync_word=[receiver])
+                        self.assertEqual(data, b"LoRa!" * n_right)
 
 
 if __name__ == "__main__":

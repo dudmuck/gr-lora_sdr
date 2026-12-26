@@ -607,11 +607,13 @@ namespace gr
             return abs(symbol_distance(net_ids[0], bin_idx)) <= 1 && abs(symbol_distance(m_sync_words[0], m_sync_words[1])) > 2;
         }
 
-        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, int &offset)
+        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float upchirp_power, int &offset)
         {
             std::vector<float> power(m_number_of_bins);
+            const auto power_at = [&](int bin) { return power[mod(bin, m_number_of_bins)]; };
             // both identifiers have the same offset
             float lowest[3], sum[3] = {0, 0, 0}, total[3] = {0, 0, 0};
+            bool is_other[3] = {false, false, false};
             std::fill_n(lowest, 3, std::numeric_limits<float>::max());
             for (int id = 0; id < 2; id++)
             {
@@ -619,15 +621,25 @@ namespace gr
                 const float mean = normalized_powers(&power[0]);
                 for (int i = 0; i < 3; i++)
                 {
-                    const float normalized = power[mod(m_sync_words[id] + i - 1, m_number_of_bins)], absolute = mean * normalized;
+                    const float normalized = power_at(m_sync_words[id] + i - 1), absolute = mean * normalized;
                     lowest[i] = std::min(lowest[i], absolute);
                     total[i] += absolute;
                     sum[i] += normalized;
+                    // Another sync word can differ in one identifier only. Then this one has a peak at another multiple of 8 with
+                    // about the power of the upchirps, and the expected bin has noise or another signal.
+                    for (int symbol = 0; symbol < std::min<int>(m_number_of_bins, 16 * 8); symbol += 8)
+                    {
+                        const int bin = symbol + i - 1;
+                        const float other = power_at(bin);
+                        if (abs(symbol_distance(m_sync_words[id], symbol)) > 2 && other > normalized &&
+                            other >= std::max(power_at(bin - 1), power_at(bin + 1)) && mean * other <= MAX_NET_ID_POWER * upchirp_power)
+                            is_other[i] = true;
+                    }
                 }
             }
             const int best = std::max_element(total, total + 3) - total;
             offset = best - 1;
-            return lowest[best] >= min_power && sum[best] >= MIN_NET_ID_SUM;
+            return lowest[best] >= min_power && sum[best] >= MIN_NET_ID_SUM && !is_other[best];
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -1144,7 +1156,7 @@ namespace gr
                         int offset;
                         // noise or another signal can have the highest bin
                         if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
-                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), offset))
+                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), powers.back(), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                             netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
