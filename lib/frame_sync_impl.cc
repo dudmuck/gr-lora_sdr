@@ -452,6 +452,13 @@ namespace gr
             return n;
         }
 
+        bool frame_sync_impl::is_upchirp(int bin) const
+        {
+            if (bin == -1 || abs(symbol_distance(0, bin)) > 2)
+                return false;
+            return !m_check_sync_words[0] || abs(symbol_distance(up_val, bin)) <= abs(symbol_distance(m_sync_words[0] + up_val, bin));
+        }
+
         bool frame_sync_impl::is_preamble_continued() const
         {
             if (!m_check_sync_words[0] || bin_idx == -1 || abs(symbol_distance(m_sync_words[0], net_ids[0])) <= 2)
@@ -746,8 +753,8 @@ namespace gr
                 case NET_ID1:
                 {
                     const int up_off = symbol_distance(0, bin_idx);
-                    if (bin_idx != -1 && abs(up_off) <= 2)
-                    { // look for additional upchirps, two off when the carrier drifts. Won't work if network identifier 1 is that close to 0!
+                    if (is_upchirp(bin_idx))
+                    { // look for additional upchirps
                         if (additional_upchirps > 0) // the first one was sampled before the estimation of sto_frac
                             up_val = up_off;
                         copy_input(&net_id_samp[0], &in[m_samples_per_symbol * 3 / 4], m_samples_per_symbol / 4);
