@@ -1,31 +1,83 @@
 # Multi-SF LoRa receiver status and next steps
 
-**Snapshot date** — 2026-12-26
+**Snapshot date** — 2026-12-27
 
-**Resume here.** The long-interleaving stall is fixed on all three local branches. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison and needs less CPU time, but accepts more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). Reduce the foreign accepts first, then test this version with live signals.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-rx` | `5d11e22` | 77/77 | 4 ahead of `fork/multi-sf-rx` (`ee0d924`) |
-| `sf5-sf6` | `689a21d` | 67/67 | 1 ahead of `fork/sf5-sf6` (`6d76a86`) |
-| `long-interleaving` | `5bc7050` | 25/25 | 1 ahead of `fork/long-interleaving` (`513e6b4`) |
+| `multi-sf-better-sync` | `590a9a4` | 92/92 | Local only |
+| `better-sync` (fixed SF) | `ae48712` | 82/82 | Local only |
+| `multi-sf-rx` | `6a0916f` | 77/77 | Equal to `fork/multi-sf-rx` |
+| `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
+| `long-interleaving` | `6022406` | 28/28 | 2 ahead of `fork/long-interleaving` (`513e6b4`) |
 
-Remote tips were checked with `git ls-remote`. The stall fix is still local on all three branches. The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
+Remote tips were checked with `git ls-remote`. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, local only), which is based on `sf5-sf6`. **`multi-sf-rx` doesn't have the deinterleaver fix described below.**
 
-To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch.
+To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
 ```bash
 git status --short --branch
 git log -1 --oneline
 build_dir=$(mktemp -d /tmp/lora-qa.XXXXXXXX)
+unset LDFLAGS CXXFLAGS CFLAGS CPPFLAGS   # conda's flags can make the tests load an installed library
 cmake -S . -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DENABLE_DOXYGEN=OFF
 cmake --build "$build_dir" -j6
-ctest --test-dir "$build_dir" -j3 -V --timeout 180
+cat > "$build_dir/run_qa.py" <<'EOF'
+import os, runpy, sys, gnuradio
+build = os.path.dirname(os.path.abspath(__file__))
+gnuradio.__path__.insert(0, build + "/test_modules/gnuradio")
+from gnuradio import lora_sdr
+libs = {line.split()[-1] for line in open("/proc/self/maps") if "libgnuradio-lora_sdr" in line}
+assert lora_sdr.__file__.startswith(build) and all(lib.startswith(build) for lib in libs), libs
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))   # the tests import helpers from each other
+runpy.run_path(sys.argv[0], run_name="__main__")
+EOF
+for t in python/lora_sdr/qa_*.py; do
+  echo "$t"
+  LD_LIBRARY_PATH="$build_dir/lib" python "$build_dir/run_qa.py" "$t" 2>&1 | grep -aE '^(Ran|OK|FAIL|ERROR|[A-Za-z]*Error)'
+done
 ```
 
-CTest reports Python suites. The individual test counts above come from the verbose output. If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and prefix the CTest command with `XDG_CACHE_HOME="$build_dir/cache"`.
+**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,766 of the 4,096 shared memory segments that Linux allows by default.
+
+If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and set `XDG_CACHE_HOME="$build_dir/cache"`.
+
+## Changes since `multi-sf-rx`
+
+| Commit | Change |
+|---|---|
+| `7b1f0d9` | Soft decoding of whole interleaver blocks at coding rates 4/5 to 4/8. Long interleaving and 4/4 are unchanged. Needs `soft_decoding=True`, which is off by default. |
+| `d030ccf` | The preamble search also looks between two FFT bins. |
+| `0535ac9` | Both sync word symbols and both downchirps are found together, instead of one symbol at a time. |
+| `0cbafcd` | Symbols are interpolated between the samples. |
+| `38907a7` | The deinterleaver no longer loses codewords when the next block is slow to read. The fix is `1aadc6d` on `sf5-sf6` and `6022406` on `long-interleaving`. |
+| `ae48712` | Faster preamble search: up to 16 windows per call, with GNU Radio's FFT. Reception is unchanged. |
+
+## Full receiver (`590a9a4`)
+
+Both versions got the same signals, with soft decoding and the channel filter. The [performance report](docs/multi_sf_performance.html) has the details.
+
+| Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`590a9a4`) |
+|---|---:|---:|
+| SNR for 90% reception, SF7 / SF12 | −9.1 / −22.5 dB | −9.6 / −22.9 dB |
+| Simulated overlaps, 56 ordered SF pairs at five levels, of 41,160 | 28,631 | 30,864 |
+| Stronger packets in these overlaps, of 183,140 | 183,137 | 183,132 |
+| All eight SFs at random times, two packets on air on average, lost | 4.3% | 2.5% |
+| Recordings, one packet at a time, of 624 | 624 | 624 |
+| Recorded overlaps, weaker packets, of 1,230 | 1,003 | 1,058 |
+| TX `0x12`, six foreign RX words during overlaps, of 98,784 | **12** | **97** |
+| Noise alone for 60 minutes, frames with a bad CRC (none passed) | 2 | 6 |
+| Incorrect payloads that passed CRC, sensitivity runs, of 15,120 | 8 | 5 |
+| Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 8 |
+| CPU load at 125 kHz, noise / traffic, in % of one core | 9 / 14 | 4 / 10 |
+
+Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved in all 56 pairs, by 0.1 to 1.1 dB. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 24% in noise and 37% with traffic.
+
+The receiver has been tested with simulations and fixed-gain recordings. Live reception of this version, hardware AGC and front-end overload from strong adjacent channels remain untested.
 
 ## Fixed stall in long interleaving
 
@@ -35,11 +87,11 @@ A 255-byte payload plus two CRC bytes can require 514 codewords in one block. GN
 
 [The deinterleaver](lib/deinterleaver_impl.cc) now emits as many codewords as fit on each call. It writes the `frame_info` tag once and holds the last input symbol until the last codeword is out. In the recorded simulation results, the eight-SF run `mix 2 120 0.5` stalled at 42.486 seconds on `ee0d924` and completed all 120 seconds on `41954d4`.
 
-For a focused check, run `ctest --test-dir "$build_dir" -R qa_long_interleaving --timeout 120 --output-on-failure`. In [qa_long_interleaving.py](python/lora_sdr/qa_long_interleaving.py), test 025 sends three consecutive maximum-length frames per soft-decoding configuration. Test 026 checks hard-decoded codewords and tag offsets across two blocks with output limits down to one item.
+For a focused check, run only `qa_long_interleaving.py` with `run_qa.py` as shown above. In [qa_long_interleaving.py](python/lora_sdr/qa_long_interleaving.py), test 025 sends three consecutive maximum-length frames per soft-decoding configuration. Test 026 checks hard-decoded codewords and tag offsets across two blocks with output limits down to one item.
 
 **Suggested regression test.** Follow a checksum-valid header announcing 255 bytes with known good packets on several SFs. Verify that the receiver delivers the later packets within a timeout.
 
-## Multi-SF changes
+## Changes up to `multi-sf-rx`
 
 | Multi-SF commit | Change |
 |---|---|
@@ -53,19 +105,14 @@ For a focused check, run `ctest --test-dir "$build_dir" -R qa_long_interleaving 
 | `28917b8`, `397c39b` | Added a shared FFT low-pass filter before the SF receivers and enabled it by default in Python and GRC when `samp_rate > bw`. Set `channel_filter=False` for already filtered input or unfiltered comparisons. |
 | `5d11e22` | Added the performance report measured on `397c39b`. |
 
-## Full receiver with default filtering (`397c39b`)
+## Effect of the channel filter (`397c39b`)
 
-The [performance report](docs/multi_sf_performance.html) compares the full receiver with `4438770`. At 125 kHz bandwidth and 500 kS/s, the filter alone reduced the signal needed for 90% reception in white noise by about 6 dB, with no measurable CPU increase. The change on overlapping packets in the same channel was small.
+The report in `5d11e22` compared the full receiver with `4438770`. At 125 kHz bandwidth and 500 kS/s, the filter alone reduced the signal needed for 90% reception in white noise by about 6 dB, with no measurable CPU increase. The change on overlapping packets in the same channel was small.
 
 | Experiment | Result |
 |---|---|
-| Simulated overlaps, 56 ordered SF pairs at five levels | 28,631/41,160 wanted packets, up from 25,976 on `4438770`. The stronger packets arrived in 183,137/183,140 cases. |
-| LR1110 and LR2021 recording replay | 624/624 isolated packets. In overlaps, 1,003/1,230 weaker and 7,522/7,522 stronger packets arrived. With the filter off, 1,006 weaker packets arrived. |
-| TX `0x12`, six foreign RX words during overlaps | 12/98,784 foreign accepts, including five at SF5. RX `0x22` accepted three across all SFs, `0x32` five and `0x34` none. |
-| Noise alone, all eight SFs for 60 minutes | Two SF5 frames failed CRC. None passed. |
-| Sensitivity runs | **8/15,120 incorrect payloads passed CRC**, compared with 0/15,120 on `4438770`. |
-
-The current receiver has been tested with simulations and fixed-gain recordings. Live reception, hardware AGC and front-end overload from strong adjacent channels remain untested.
+| Simulated overlaps, 56 ordered SF pairs at five levels | 28,631/41,160 wanted packets, up from 25,976 on `4438770` |
+| Recorded overlaps | 1,003/1,230 weaker packets with the filter and 1,006 without it |
 
 ## Earlier synchronization benchmarks (`ee0d924`)
 
@@ -99,13 +146,20 @@ The five remaining foreign accepts were SF5 under SF6 at +4 dB with RX `0x32` (t
 
 ## Next steps in priority order
 
-### 1. Trace the eight incorrect payloads that passed CRC
+### 1. Reduce foreign accepts during overlaps
 
-These occurred with the standard decoder in noise, before any list decoding. In the cases examined, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
+With TX `0x12` during stronger packets of another SF, 97 of 98,784 came through, compared with 12 on `397c39b`:
 
-Start with the two entries in `wrong_valid` at SF7, seed 2, −10 dB in `multi_sf_report/397c39b/f_all.jsonl`. Replay the matching noise job from `j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
+| RX sync word | `0x11` | `0x13` | `0x22` | `0x32` | `0x42` | `0x34` |
+|---|---:|---:|---:|---:|---:|---:|
+| `397c39b` | 1 | 1 | 3 | 5 | 2 | 0 |
+| `590a9a4` | 11 | 21 | 30 | 27 | 8 | 0 |
 
-### 2. Trace the remaining SF5 foreign accepts
+Of the 97, 40 were at SF5. All five affected words differ from `0x12` in one digit. Six of 439,968 stronger packets were accepted too, compared with none before. The results per SF pair are in `multi_sf_report/590a9a4/x.jsonl`.
+
+First find out which commit causes the increase; this was not measured separately. The likely one is `0535ac9`, which searches for the sync word and the downchirps together. Its acceptance rule is in [sync_pattern](lib/sync_pattern.cc). The better decoder could contribute, because more accepted packets then pass the CRC. Test every change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
+
+**Earlier findings with `ee0d924`**
 
 The expanded review replay included RX `0x22`, which was absent from the four-receiver held-out set. With TX `0x12`, the expected transmitted bins are [8, 16]. An RX configured for `0x22` expects [16, 16]. Interference can make the latter pair the two strongest observed bins, so the ordinary path can accept it.
 
@@ -129,17 +183,27 @@ Reproduce the original result first. When using the Multi-SF wrapper, set `chann
 
 Start with SF5 under SF6, seed 714, flat gain, RX `0x22`. Payload indices 17 and 49 matched the transmitted sequence (zero-based). Log the sample offset, raw identifier bins, expected and competing peak powers, phase relative to the preamble, acceptance path and resulting PDU together. Check reverse TX/RX directions and fresh seeds before changing a threshold. At low SFs, exclude aliases that wrap to identical symbol pairs.
 
-### 3. Improve decoding during collisions
+### 2. Test with live signals
+
+This version has only seen simulations and recordings. Receive packets of an LR1110 or LR2021 at all SFs with a radio, first one at a time, then with overlaps. Check for overflows at 1 MHz bandwidth, where the receiver needs about 0.9 (noise) to 1.5 cores (traffic) at the pace of a radio.
+
+### 3. Trace incorrect payloads that passed CRC
+
+These occurred in noise, before any list decoding: 5 of 15,120 packets with `590a9a4` and 8 with `397c39b`. In the cases examined on `397c39b`, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
+
+Start with SF7, seed 2, −10 dB, where both versions have entries in `wrong_valid` (`multi_sf_report/590a9a4/f.jsonl`). Replay the matching noise job from `397c39b/j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
+
+### 4. Improve decoding during collisions
 
 Start in [fft_demod_impl.cc](lib/fft_demod_impl.cc) and [hamming_dec_impl.cc](lib/hamming_dec_impl.cc). Compare each collided packet to its clean counterpart. Measure correct-bin rank, header validity, soft-bit confidence and codeword score gaps. Test whether estimating structured interference across FFT bins improves likelihoods. Global LLR clipping gave no gain in the earlier 1,680-attempt subset. Keep synchronization fixed during decoder comparisons.
 
-### 4. Evaluate CRC-aided list decoding cautiously
+### 5. Evaluate CRC-aided list decoding cautiously
 
 An offline experiment at `546430a` retried one runner-up Hamming codeword at a time at the eight least-confident payload positions, keeping received CRC bytes fixed. It recovered 67 additional correct payloads from 600 CRC failures, **but also accepted one incorrect correction**. The false case was SF9 under SF7 at +18 dB, seed 172, CR 4/7, packet #070. It was the first-ranked retry.
 
 Keep this experimental. Check exact transmitted bytes independently of the CRC, quantify false corrections on held-out corrupt packets, preserve original CRC status and flag any corrections. Leave packets without CRC and packets already passing CRC unchanged.
 
-### 5. Validate on physical AGC hardware
+### 6. Validate on physical AGC hardware
 
 Compare fixed gain and AGC on the same input levels, with and without overlaps. Prioritize SF5 under SF8 at +6 dB and SF6 under SF10 at +8 dB. Record gain timing, clipping, settling behavior and exact payloads. The software gain profiles do not model those hardware effects.
 
@@ -149,7 +213,9 @@ Paths below are relative to the sibling capture directory. The review's temporar
 
 | Path | Contents |
 |---|---|
-| `multi_sf_report/README.txt`, `multi_sf_report/397c39b/` | Report rebuild instructions, raw results and replay jobs. Update scratch paths before rerunning. |
+| `multi_sf_report/README.txt`, `multi_sf_report/590a9a4/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
+| `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
 | `similar_sync_words/result.txt`, `h.jsonl.gz` | Rule selection, held-out receiver comparisons and remaining foreign accepts |
 | `similar_sync_words/qsw2.jsonl.gz`, `qsw3.jsonl.gz` | `ee0d924` and recovery-disabled 56-pair results, seed 201 |
