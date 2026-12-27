@@ -8,6 +8,7 @@
 - Soft decoding now decodes each block of 4 + CR symbols as a whole at coding rates 4/5 to 4/8, including the first block with the header. Before, every codeword was decoded on its own, from the bits of the symbols
     - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
     - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
+- _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%. The search takes 20% to 80% more time, and is still 14 times faster than needed at SF5 and 1 MHz
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header

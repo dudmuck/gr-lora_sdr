@@ -428,7 +428,7 @@ namespace gr
                 return peak;
 
             for (int step : {-1, 1})
-                if (power[mod(peak + 2 * step, m_number_of_bins)] > power[peak] / 2)
+                if (power[2 * mod(peak + 2 * step, m_number_of_bins)] > power[2 * peak] / 2)
                     return mod(peak + step, m_number_of_bins);
             return peak;
         }
@@ -445,11 +445,15 @@ namespace gr
         void frame_sync_impl::init_window_powers()
         {
             m_n_windows = 0;
-            m_window_powers.assign(m_n_up_req * m_number_of_bins, 0);
+            m_window_powers.assign(m_n_up_req * 2 * m_number_of_bins, 0);
+            m_downchirp_half.resize(m_number_of_bins);
+            for (uint32_t n = 0; n < m_number_of_bins; n++)
+                m_downchirp_half[n] = m_downchirp[n] * gr_expj(-M_PI * n / m_number_of_bins);
             m_down_powers.assign(m_number_of_bins, 0);
 
             // The power of noise in a bin is exponentially distributed, so the sum of n windows with a mean power of 1
-            // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!).
+            // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!). The sums between the bins are not
+            // independent from their neighbours, together they are like 1.5 times as many.
             double low = m_n_up_req, high = 20 * m_n_up_req + 50;
             for (int i = 0; i < 40; i++)
             {
@@ -460,7 +464,7 @@ namespace gr
                     term *= x / k;
                     sum += term;
                 }
-                (m_number_of_bins * std::exp(-x) * sum > FALSE_SUM_RATE ? low : high) = x;
+                (1.5 * m_number_of_bins * std::exp(-x) * sum > FALSE_SUM_RATE ? low : high) = x;
             }
             m_min_power_sum = high;
         }
@@ -470,7 +474,7 @@ namespace gr
             const int n_bins = m_number_of_bins;
             if (m_n_windows == m_n_up_req)
             { // drop the oldest one
-                std::copy(m_window_powers.begin() + n_bins, m_window_powers.end(), m_window_powers.begin());
+                std::copy(m_window_powers.begin() + 2 * n_bins, m_window_powers.end(), m_window_powers.begin());
                 std::copy_n(preamble_raw.begin() + n_bins, (m_n_windows - 1) * n_bins, preamble_raw.begin());
                 std::copy_n(preamble_raw_up.begin() + m_samples_per_symbol, (m_n_windows - 1) * m_samples_per_symbol, preamble_raw_up.begin());
                 m_n_windows--;
@@ -478,37 +482,45 @@ namespace gr
             memcpy(&preamble_raw[m_n_windows * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
             copy_input(&preamble_raw_up[m_n_windows * m_samples_per_symbol], samples, m_samples_per_symbol);
 
-            float *power = &m_window_powers[m_n_windows * n_bins];
-            normalized_powers(power);
+            float *power = &m_window_powers[m_n_windows * 2 * n_bins];
+            std::vector<float> bins(n_bins);
+            for (int half : {0, 1})
+            {
+                if (half)
+                    get_symbol_val(&in_down[0], &m_downchirp_half[0]);
+                normalized_powers(&bins[0]);
+                for (int bin = 0; bin < n_bins; bin++)
+                    power[2 * bin + half] = bins[bin];
+            }
             m_n_windows++;
             return power;
         }
 
         int frame_sync_impl::common_peak() const
         {
-            const int n = m_n_up_req, n_bins = m_number_of_bins;
+            const int n = m_n_up_req, n_bins = m_number_of_bins, n_steps = 2 * n_bins; // of half a bin
             if (m_n_windows < n)
                 return -1;
 
             // One window with a high peak must not be enough. This is 1.5 times the share of a window at the minimum.
             const float limit = 1.5f * m_min_power_sum / n;
-            std::vector<float> sum(n_bins, 0), limited_sum(n_bins, 0);
+            std::vector<float> sum(n_steps, 0), limited_sum(n_steps, 0);
             for (int i = 0; i < n; i++)
-                for (int bin = 0; bin < n_bins; bin++)
+                for (int k = 0; k < n_steps; k++)
                 {
-                    const float power = m_window_powers[i * n_bins + bin];
-                    sum[bin] += power;
-                    limited_sum[bin] += std::min(power, limit);
+                    const float power = m_window_powers[i * n_steps + k];
+                    sum[k] += power;
+                    limited_sum[k] += std::min(power, limit);
                 }
             int peak = std::max_element(limited_sum.begin(), limited_sum.end()) - limited_sum.begin();
             if (limited_sum[peak] < m_min_power_sum)
                 return -1;
 
-            const auto powers_close_to = [&](int bin) { // in each window
+            const auto powers_close_to = [&](int k) { // in each window
                 std::vector<float> powers(n, 0);
                 for (int i = 0; i < n; i++)
-                    for (int step : {-1, 0, 1})
-                        powers[i] = std::max(powers[i], m_window_powers[i * n_bins + mod(bin + step, n_bins)]);
+                    for (int step = -2; step <= 2; step++)
+                        powers[i] = std::max(powers[i], m_window_powers[i * n_steps + mod(k + step, n_steps)]);
                 return powers;
             };
             // The limit makes the bins next to a strong peak as high as the peak, so look for one that is in two windows.
@@ -530,7 +542,11 @@ namespace gr
 
             for (float &power : limited_sum)
                 power -= n; // the noise
-            return merge_split_peak(peak, &limited_sum[0]);
+            // the higher one of the two bins next to a peak in the middle
+            int bin = peak / 2;
+            if (peak % 2 && limited_sum[mod(peak + 1, n_steps)] > limited_sum[peak - 1])
+                bin = mod(bin + 1, n_bins);
+            return merge_split_peak(bin, &limited_sum[0]);
         }
 
         int frame_sync_impl::matching_windows(int bin) const

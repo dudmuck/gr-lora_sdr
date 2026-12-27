@@ -102,7 +102,8 @@ namespace gr
       int k_hat;                       ///< integer part of CFO+STO
       std::vector<int> preamb_up_vals; ///< value of the preamble upchirps
       int m_n_windows = 0;                ///< number of consecutive windows stored for the detection, m_n_up_req at most
-      std::vector<float> m_window_powers; ///< power in each bin of these windows, with a mean of 1 per window
+      std::vector<float> m_window_powers; ///< power of these windows in steps of half a bin, with a mean of 1 per window
+      std::vector<gr_complex> m_downchirp_half; ///< reference downchirp for the steps between the bins
       float m_min_power_sum;              ///< sum of the powers in a bin that is a peak for common_peak()
       std::vector<float> m_down_powers;   ///< normalized power in each bin of the first downchirp
       float m_down_mean;                  ///< mean power of the bins of the first downchirp
@@ -191,7 +192,7 @@ namespace gr
           *  \param  peak
           *          The highest bin, or -1
           *  \param  power
-          *          The power in each bin
+          *          The power in steps of half a bin
           */
       int merge_split_peak(int peak, const float *power) const;
 
@@ -202,8 +203,8 @@ namespace gr
 
       /**
           *  \brief  Store the present window in preamble_raw, preamble_raw_up and m_window_powers, which contain the last
-          *          m_n_up_req consecutive windows. Uses in_down and the FFT of the last get_symbol_val(). Returns the power in
-          *          each bin.
+          *          m_n_up_req consecutive windows. Uses in_down and the FFT of the last get_symbol_val(). Returns the power
+          *          in steps of half a bin.
           *
           *  \param  samples
           *          The samples of the window before the decimation
@@ -212,7 +213,8 @@ namespace gr
 
       /**
           *  \brief  Return the bin with a peak in the sum of the stored windows, or -1. It finds a preamble also when noise or
-          *          another signal has the highest bin in some of the windows.
+          *          another signal has the highest bin in some of the windows. The sums in the middle between two bins find
+          *          a preamble whose frequency and time offsets put it there, where a bin only gets 40% of its power.
           */
       int common_peak() const;
 
