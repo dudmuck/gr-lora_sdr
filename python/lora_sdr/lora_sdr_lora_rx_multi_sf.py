@@ -11,6 +11,39 @@ from .lora_sdr_lora_rx import lora_sdr_lora_rx
 CODING_RATES = ("4/4", "4/5", "4/6", "4/7", "4/8", "4/5 LI", "4/6 LI", "4/8 LI")
 
 
+class _frame_collector(gr.basic_block):
+    """Passes on the messages of all receivers, until every one of them has finished.
+
+    GNU Radio stops a block without streams as soon as one of the blocks that send it messages has finished. If the
+    receivers were connected directly to such a block, it would miss the last frames of those that finish later.
+    """
+
+    def __init__(self, n_connections):
+        gr.basic_block.__init__(self, "frame_collector", in_sig=None, out_sig=None)
+        self.n_connections = self.n_running = n_connections
+        for port, handler in (("out", self._pass_out), ("pdu", self._pass_pdu)):
+            self.message_port_register_in(pmt.intern(port))
+            self.message_port_register_out(pmt.intern(port))
+            self.set_msg_handler(pmt.intern(port), handler)
+        self.set_msg_handler(pmt.intern("system"), self._sender_finished)
+
+    def start(self):
+        self.n_running = self.n_connections
+        return True
+
+    def _pass_out(self, msg):
+        self.message_port_pub(pmt.intern("out"), msg)
+
+    def _pass_pdu(self, msg):
+        self.message_port_pub(pmt.intern("pdu"), msg)
+
+    def _sender_finished(self, msg):
+        """A block that finishes sends this message once for each connection of its message ports."""
+        self.n_running -= 1
+        if self.n_running == 0:
+            self.system_handler(msg)
+
+
 class _frame_printer(gr.basic_block):
     """Prints one line per received frame."""
 
@@ -69,6 +102,13 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
         self.input_buffer.set_tag_propagation_policy(gr.TPP_DONT)
         self.connect(self, self.input_buffer)
 
+        self.collector = _frame_collector(2 * len(self.sfs))
+        self.msg_connect((self.collector, "out"), (self, "out"))
+        self.msg_connect((self.collector, "pdu"), (self, "pdu"))
+        if print_rx:
+            self.printer = _frame_printer()
+            self.msg_connect((self.collector, "pdu"), (self.printer, "pdu"))
+
         self.receivers = {}
         for sf in self.sfs:
             rx = lora_sdr_lora_rx(center_freq=center_freq, bw=bw, cr=cr, has_crc=has_crc, impl_head=impl_head,
@@ -77,9 +117,5 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
                                   legacy_sf56=legacy_sf56, invert_iq=invert_iq)
             self.receivers[sf] = rx
             self.connect(self.input_buffer, rx)
-            self.msg_connect((rx, "out"), (self, "out"))
-            self.msg_connect((rx, "pdu"), (self, "pdu"))
-            if print_rx:
-                if sf == self.sfs[0]:
-                    self.printer = _frame_printer()
-                self.msg_connect((rx, "pdu"), (self.printer, "pdu"))
+            self.msg_connect((rx, "out"), (self.collector, "out"))
+            self.msg_connect((rx, "pdu"), (self.collector, "pdu"))

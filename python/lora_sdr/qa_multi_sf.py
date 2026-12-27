@@ -4,6 +4,7 @@
 #
 """Reception of several spreading factors with one block, and the PDUs that tell which one a frame had."""
 
+import threading
 import time
 
 import numpy as np
@@ -200,6 +201,32 @@ class qa_multi_sf(LoraTestCase):
             with self.subTest(samp_rate=samp_rate, **kwargs):
                 rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=samp_rate, sfs=(7,), print_rx=False, **kwargs)
                 self.assertEqual(rx.input_buffer.name(), name)
+
+    def test_011_last_frame_of_a_file(self):
+        """The receiver for SF5 finishes first here. A frame that another one decodes after that isn't lost."""
+        samples = np.concatenate((np.zeros(3000), self._frame("the last one", 7), np.zeros(1000)))
+        noise = np.random.default_rng(1).standard_normal((2, len(samples)))
+        samples = samples + 0.07 * (noise[0] + 1j * noise[1])
+        source = blocks.vector_source_c(samples.astype(np.complex64), False)
+        rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=SAMP_RATE, print_rx=False, sfs=(5, 7))
+        pdus, payloads = blocks.message_debug(), blocks.message_debug()
+        tb = gr.top_block()
+        tb.connect(source, rx)
+        tb.msg_connect((rx, "pdu"), (pdus, "store"))
+        tb.msg_connect((rx, "out"), (payloads, "store"))
+        for n_runs in (1, 2):
+            with self.subTest(n_runs=n_runs):
+                source.rewind()
+                tb.start()
+                # Without a limit, the test would hang if the receiver didn't finish.
+                waiting = threading.Thread(target=tb.wait, daemon=True)
+                waiting.start()
+                waiting.join(20)
+                self.assertFalse(waiting.is_alive())
+                self.assertEqual(pdus.num_messages(), n_runs)
+                self.assertEqual(payloads.num_messages(), n_runs)
+                self.assertEqual(bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(n_runs - 1)))), b"the last one")
+                self.assertEqual(pmt.symbol_to_string(payloads.get_message(n_runs - 1)), "the last one")
 
 
 if __name__ == "__main__":
