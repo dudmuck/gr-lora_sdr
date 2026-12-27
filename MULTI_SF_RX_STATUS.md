@@ -8,7 +8,7 @@
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `a944ab9` | 93/93 (see below) | Local only |
+| `multi-sf-better-sync` | `76ea175` | 94/94 | Local only |
 | `better-sync` (fixed SF) | `02b4d52` | 83/83 | Local only |
 | `multi-sf-rx` | `6a0916f` | 77/77 | Equal to `fork/multi-sf-rx` |
 | `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
@@ -44,8 +44,6 @@ done
 
 **Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,766 of the 4,096 shared memory segments that Linux allows by default.
 
-**Test 006 in `qa_multi_sf.py` can fail at random**, mostly on a busy computer. It then misses the packet of SF7. It failed in the first complete run of `a944ab9` and passed when repeated. The cause isn't the receiver, see next step 2.
-
 If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and set `XDG_CACHE_HOME="$build_dir/cache"`.
 
 ## Changes since `multi-sf-rx`
@@ -59,6 +57,7 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `38907a7` | The deinterleaver no longer loses codewords when the next block is slow to read. The fix is `1aadc6d` on `sf5-sf6` and `6022406` on `long-interleaving`. |
 | `ae48712` | Faster preamble search: up to 16 windows per call, with GNU Radio's FFT. Reception is unchanged. |
 | `02b4d52` | A frame is rejected again when another sync word fits clearly better than the expected one. `0535ac9` had weakened this check. |
+| `76ea175` | The last frames of a file are no longer lost, see [below](#fixed-loss-at-the-end-of-a-file). |
 
 ## Full receiver (`a944ab9`)
 
@@ -98,6 +97,21 @@ On 2026-12-27, an LR2021 sent through cable and a step attenuator to a LimeSDR, 
 - **False detection:** at 1 MHz, one SF5 frame of 208 bytes with a bad CRC came out during an SF10 packet with long interleaving. That packet arrived too. `multi-sf-rx` doesn't output this frame.
 
 Overlapping packets haven't been tested live with this version. Hardware AGC and front-end overload from strong adjacent channels also remain untested.
+
+## Fixed loss at the end of a file
+
+The fix is `76ea175` on `multi-sf-better-sync`. **`multi-sf-rx` still has this error.**
+
+GNU Radio stops a block that only receives messages as soon as one of the blocks that send to it has finished. At the end of a file, the receiver of one SF finishes first. Packets that the others decoded after that never reached the output, the PDU port and the printed text included. In short files, nearly every packet was lost: in simulations with all eight SFs and up to 50 ms of silence at the end, 14 of 168 arrived. Live reception wasn't affected.
+
+The messages now go through `_frame_collector` in [lora_sdr_lora_rx_multi_sf.py](python/lora_sdr/lora_sdr_lora_rx_multi_sf.py). It counts the receivers that have finished and stops after the last one. Blocks connected to the `pdu` or `out` ports of the wrapper need no change. A block connected directly to several entries of `receivers` can still lose packets this way.
+
+| Experiment | Before | `76ea175` |
+|---|---:|---:|
+| SF7 packet at the end of a short file, receivers for SF5 and SF7, delivered | 0 of 60 | 50 of 50 |
+| Test 006 in `qa_multi_sf.py` on a busy computer, failed | 12 of 120 | 0 of 120 |
+
+The earlier advice to append 0.1 seconds of silence to a file was mostly due to this error. In simulations at 125 kHz and 500 kS/s, 0.5 ms are now enough at every SF. Without any silence, the last packet is still lost. Test 011 checks a packet at the end of a short file, and a second start of the same flowgraph.
 
 ## Fixed stall in long interleaving
 
@@ -170,13 +184,7 @@ The five remaining foreign accepts were SF5 under SF6 at +4 dB with RX `0x32` (t
 
 This version has received live packets only one at a time. Repeat the 24 runs of the recorded overlaps with an LR1110 and an LR2021 through a splitter, and compare the counts with the recordings. At 1 MHz bandwidth, continuous traffic needs about 1.9 cores at the pace of a radio, so check for overflows there too. `multisf_live_a944ab9/section.sh` runs a section together with the sender.
 
-### 2. Keep the last packets of a file
-
-At the end of a file, the last packet is sometimes missing in the output, although its receiver decoded it. GNU Radio stops a block that only receives messages as soon as one of its senders has finished. If the receiver of one SF finishes first, messages of the others are lost. Plain GNU Radio blocks show the same: a message sent 0.5 s after the first sender had finished was lost in 5 of 5 runs. Live reception isn't affected.
-
-This is also why test 006 in `qa_multi_sf.py` can fail. On a busy computer, 9 of 1,200 runs lost a packet, and none of 600 when the signal was repeated without end. In the six cases examined, a separate message block for each SF, connected to the `pdu` port of `receivers[sf]`, had received the packet. A fix could collect the messages in a block that waits for all receivers.
-
-### 3. Reduce the remaining foreign accepts during overlaps
+### 2. Reduce the remaining foreign accepts during overlaps
 
 With TX `0x12` during stronger packets of another SF, 33 of 98,784 came through, compared with 12 on `397c39b`:
 
@@ -216,23 +224,23 @@ Reproduce the original result first. When using the Multi-SF wrapper, set `chann
 
 Start with SF5 under SF6, seed 714, flat gain, RX `0x22`. Payload indices 17 and 49 matched the transmitted sequence (zero-based). Log the sample offset, raw identifier bins, expected and competing peak powers, phase relative to the preamble, acceptance path and resulting PDU together. Check reverse TX/RX directions and fresh seeds before changing a threshold. At low SFs, exclude aliases that wrap to identical symbol pairs.
 
-### 4. Trace incorrect payloads that passed CRC
+### 3. Trace incorrect payloads that passed CRC
 
 These occurred in noise, before any list decoding: 5 of 15,120 packets with `a944ab9` and 8 with `397c39b`. In the cases examined on `397c39b`, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
 
 Start with SF7, seed 2, −10 dB, where both versions have entries in `wrong_valid` (`multi_sf_report/a944ab9/f.jsonl`). Replay the matching noise job from `397c39b/j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
 
-### 5. Improve decoding during collisions
+### 4. Improve decoding during collisions
 
 Start in [fft_demod_impl.cc](lib/fft_demod_impl.cc) and [hamming_dec_impl.cc](lib/hamming_dec_impl.cc). Compare each collided packet to its clean counterpart. Measure correct-bin rank, header validity, soft-bit confidence and codeword score gaps. Test whether estimating structured interference across FFT bins improves likelihoods. Global LLR clipping gave no gain in the earlier 1,680-attempt subset. Keep synchronization fixed during decoder comparisons.
 
-### 6. Evaluate CRC-aided list decoding cautiously
+### 5. Evaluate CRC-aided list decoding cautiously
 
 An offline experiment at `546430a` retried one runner-up Hamming codeword at a time at the eight least-confident payload positions, keeping received CRC bytes fixed. It recovered 67 additional correct payloads from 600 CRC failures, **but also accepted one incorrect correction**. The false case was SF9 under SF7 at +18 dB, seed 172, CR 4/7, packet #070. It was the first-ranked retry.
 
 Keep this experimental. Check exact transmitted bytes independently of the CRC, quantify false corrections on held-out corrupt packets, preserve original CRC status and flag any corrections. Leave packets without CRC and packets already passing CRC unchanged.
 
-### 7. Validate on physical AGC hardware
+### 6. Validate on physical AGC hardware
 
 Compare fixed gain and AGC on the same input levels, with and without overlaps. Prioritize SF5 under SF8 at +6 dB and SF6 under SF10 at +8 dB. Record gain timing, clipping, settling behavior and exact payloads. The software gain profiles do not model those hardware effects.
 
