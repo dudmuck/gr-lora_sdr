@@ -15,7 +15,7 @@ namespace gr {
      *  the other then loses count of them, or rejects the frame because of a single one. This class gets the power in all
      *  bins of all windows after the detection, and decides about the four symbols together: in the sum, one weak symbol
      *  doesn't matter. All of them still have to fit to the level of the upchirps, so that a strong frame with another
-     *  sync word isn't accepted.
+     *  sync word isn't accepted. A weak one has to be recognized afterwards.
      */
     class sync_pattern
     {
@@ -59,7 +59,6 @@ namespace gr {
       static constexpr float MIN_AMPLITUDE = 1.2f; ///< of each symbol, relative to the noise
       /// Each symbol also has at least this part of the amplitude of the upchirps, minus a margin for the noise
       static constexpr float LEVEL_FACTOR = 0.7f, LEVEL_MARGIN = 1.5f;
-      static constexpr float OTHER_MARGIN = 0.5f; ///< an amplitude this much higher at the place of another sync word rejects
 
       struct window
       {
@@ -78,7 +77,6 @@ namespace gr {
       /// Mean power without the highest bin and its neighbours
       float noise_power(const std::vector<float> &power) const;
       float power_at(const std::vector<float> &power, int bin) const { return power[(bin + m_n_bins) % m_n_bins]; } ///< from -m_n_bins on
-      int distance(int from, int to) const; ///< between bins, modulo the number of bins
     };
 
   } // namespace lora_sdr

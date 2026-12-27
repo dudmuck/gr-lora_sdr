@@ -103,15 +103,8 @@ namespace gr {
             const float down_amplitude = std::min(std::sqrt(down_1.down[m_down_bin] / noise[2]), std::sqrt(down_2.down[m_down_bin] / noise[3]));
             bool is_right = down_amplitude >= min_amplitude;
             for (int i = 0; i < 2; i++) {
-                const std::vector<float> &power = m_windows[first + i].up;
-                const float expected = power_at(power, m_net_ids[i] + offset);
+                const float expected = power_at(m_windows[first + i].up, m_net_ids[i] + offset);
                 is_right &= std::sqrt(expected / noise[i]) >= min_amplitude;
-                // The network identifiers of a sync word are multiples of 8
-                for (int symbol = 0; symbol < std::min(m_n_bins, 16 * 8); symbol += 8)
-                    for (int step = -1; step <= 1; step++)
-                        if (std::abs(distance(m_net_ids[i], symbol)) > 2 &&
-                            amplitude(power_at(power, symbol + step)) > amplitude(expected) + OTHER_MARGIN)
-                            is_right = false;
             }
             // Clear downchirps after other network identifiers are the end of this preamble
             if (!is_right && down_sum > m_min_sum / 2 && down_amplitude >= std::max(min_amplitude, LEVEL_MARGIN))
@@ -125,11 +118,6 @@ namespace gr {
             for (int i = 2; i < m_n_bins - 1; i++)
                 sum += power[(peak + i) % m_n_bins];
             return sum / (m_n_bins - 3);
-        }
-
-        int sync_pattern::distance(int from, int to) const {
-            const int half = m_n_bins / 2;
-            return (to - from + half + 2 * m_n_bins) % m_n_bins - half;
         }
 
     } /* namespace lora_sdr */
