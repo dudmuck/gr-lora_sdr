@@ -1,18 +1,18 @@
 # Multi-SF LoRa receiver status and next steps
 
-**Snapshot date** — 2026-12-26
+**Snapshot date** — 2026-12-27
 
-**Resume here.** The long-interleaving stall is fixed on all three local branches. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding.
+**Resume here.** The long-interleaving stall and the deinterleaver's loss of codewords are fixed on all three local branches. The last frames of a file are no longer lost. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-rx` | `5d11e22` | 77/77 | 4 ahead of `fork/multi-sf-rx` (`ee0d924`) |
-| `sf5-sf6` | `689a21d` | 67/67 | 1 ahead of `fork/sf5-sf6` (`6d76a86`) |
-| `long-interleaving` | `5bc7050` | 25/25 | 1 ahead of `fork/long-interleaving` (`513e6b4`) |
+| `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `6a0916f`, without `7bc6bd4` and `bdf0e76` |
+| `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
+| `long-interleaving` | `6022406` | 28/28 | 2 ahead of `fork/long-interleaving` (`513e6b4`) |
 
-Remote tips were checked with `git ls-remote`. The stall fix is still local on all three branches. The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
+Remote tips were checked with `git ls-remote`. The stall fix is on `fork/multi-sf-rx`, but still local on the other two branches. The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch.
 
@@ -20,12 +20,53 @@ To rerun QA from the repository root with GNU Radio and the build dependencies a
 git status --short --branch
 git log -1 --oneline
 build_dir=$(mktemp -d /tmp/lora-qa.XXXXXXXX)
+unset LDFLAGS CXXFLAGS CFLAGS CPPFLAGS   # conda's flags can make the tests load an installed library
 cmake -S . -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DENABLE_DOXYGEN=OFF
 cmake --build "$build_dir" -j6
-ctest --test-dir "$build_dir" -j3 -V --timeout 180
+cat > "$build_dir/run_qa.py" <<'EOF'
+import os, runpy, sys, gnuradio
+build = os.path.dirname(os.path.abspath(__file__))
+gnuradio.__path__.insert(0, build + "/test_modules/gnuradio")
+from gnuradio import lora_sdr
+libs = {line.split()[-1] for line in open("/proc/self/maps") if "libgnuradio-lora_sdr" in line}
+assert lora_sdr.__file__.startswith(build) and all(lib.startswith(build) for lib in libs), libs
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))   # the tests import helpers from each other
+runpy.run_path(sys.argv[0], run_name="__main__")
+EOF
+for t in python/lora_sdr/qa_*.py; do
+  echo "$t"
+  LD_LIBRARY_PATH="$build_dir/lib" python "$build_dir/run_qa.py" "$t" 2>&1 | grep -aE '^(Ran|OK|FAIL|ERROR|[A-Za-z]*Error)'
+done
 ```
 
-CTest reports Python suites. The individual test counts above come from the verbose output. If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and prefix the CTest command with `XDG_CACHE_HOME="$build_dir/cache"`.
+**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,766 of the 4,096 shared memory segments that Linux allows by default.
+
+If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and set `XDG_CACHE_HOME="$build_dir/cache"`.
+
+## Fixed loss at the end of a file
+
+The fix is `bdf0e76`. Only the Multi-SF wrapper had this error.
+
+GNU Radio stops a block that only receives messages as soon as one of the blocks that send to it has finished. At the end of a file, the receiver of one SF finishes first. Packets that the others decoded after that never reached the output, the PDU port and the printed text included. Live reception wasn't affected.
+
+The messages now go through `_frame_collector` in [lora_sdr_lora_rx_multi_sf.py](python/lora_sdr/lora_sdr_lora_rx_multi_sf.py). It counts the receivers that have finished and stops after the last one. Blocks connected to the `pdu` or `out` ports of the wrapper need no change. A block connected directly to several entries of `receivers` can still lose packets this way.
+
+| Experiment | `6a0916f` | `bdf0e76` |
+|---|---:|---:|
+| Last packet of a short file, all eight SFs, 0.5 to 50 ms of silence after it, received | 31 of 72 | 72 of 72 |
+| Test 011 in `qa_multi_sf.py` on a busy computer, failed | 39 of 40 | 0 of 40 |
+| Test 006 in `qa_multi_sf.py` on a busy computer, failed | 5 of 40 | 0 of 40 |
+
+The performance report used to advise 0.1 seconds of silence after the last packet. That was mostly due to this error. In simulations at 125 kHz and 500 kS/s, 0.5 ms are now enough at every SF. Without any silence, the last packet is still lost. Test 011 checks a packet at the end of a short file, and a second start of the same flowgraph.
+
+## Fixed loss with a slow next block
+
+The fix is `7bc6bd4` on `multi-sf-rx`, `1aadc6d` on `sf5-sf6` and `6022406` on `long-interleaving`.
+
+Without long interleaving, the deinterleaver always wrote a whole block of codewords, also when the output buffer had less room. The rest was lost, and the packet was damaged. In [qa_deinterleaver.py](python/lora_sdr/qa_deinterleaver.py), 1,437 to 1,458 of about 4,500 codewords arrived before the fix. Now all of them do.
+
+Three recordings of an LR2021 gave exactly the same packets on `6a0916f` and `bdf0e76`: 176 of 176 at 125 kHz bandwidth, 176 of 176 at 1 MHz, and 672 of 1,620 weak ones. So the results below, measured before these two fixes, still apply.
 
 ## Fixed stall in long interleaving
 
@@ -35,7 +76,7 @@ A 255-byte payload plus two CRC bytes can require 514 codewords in one block. GN
 
 [The deinterleaver](lib/deinterleaver_impl.cc) now emits as many codewords as fit on each call. It writes the `frame_info` tag once and holds the last input symbol until the last codeword is out. In the recorded simulation results, the eight-SF run `mix 2 120 0.5` stalled at 42.486 seconds on `ee0d924` and completed all 120 seconds on `41954d4`.
 
-For a focused check, run `ctest --test-dir "$build_dir" -R qa_long_interleaving --timeout 120 --output-on-failure`. In [qa_long_interleaving.py](python/lora_sdr/qa_long_interleaving.py), test 025 sends three consecutive maximum-length frames per soft-decoding configuration. Test 026 checks hard-decoded codewords and tag offsets across two blocks with output limits down to one item.
+For a focused check, run `LD_LIBRARY_PATH="$build_dir/lib" python "$build_dir/run_qa.py" python/lora_sdr/qa_long_interleaving.py`. In [qa_long_interleaving.py](python/lora_sdr/qa_long_interleaving.py), test 025 sends three consecutive maximum-length frames per soft-decoding configuration. Test 026 checks hard-decoded codewords and tag offsets across two blocks with output limits down to one item.
 
 **Suggested regression test.** Follow a checksum-valid header announcing 255 bytes with known good packets on several SFs. Verify that the receiver delivers the later packets within a timeout.
 
@@ -52,6 +93,8 @@ For a focused check, run `ctest --test-dir "$build_dir" -R qa_long_interleaving 
 | `41954d4` | Fixed the long-interleaving stall described above. |
 | `28917b8`, `397c39b` | Added a shared FFT low-pass filter before the SF receivers and enabled it by default in Python and GRC when `samp_rate > bw`. Set `channel_filter=False` for already filtered input or unfiltered comparisons. |
 | `5d11e22` | Added the performance report measured on `397c39b`. |
+| `7bc6bd4` | The deinterleaver no longer loses codewords when the next block is slow to read, see [above](#fixed-loss-with-a-slow-next-block). |
+| `bdf0e76` | The last frames of a file are no longer lost, see [above](#fixed-loss-at-the-end-of-a-file). |
 
 ## Full receiver with default filtering (`397c39b`)
 
@@ -151,6 +194,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 |---|---|
 | `multi_sf_report/README.txt`, `multi_sf_report/397c39b/` | Report rebuild instructions, raw results and replay jobs. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
+| `multisf_live_a944ab9/` | The three LR2021 recordings, the sender's logs and the packets received on `6a0916f` |
 | `similar_sync_words/result.txt`, `h.jsonl.gz` | Rule selection, held-out receiver comparisons and remaining foreign accepts |
 | `similar_sync_words/qsw2.jsonl.gz`, `qsw3.jsonl.gz` | `ee0d924` and recovery-disabled 56-pair results, seed 201 |
 | `gain_changes/pairs_b0b5963.jsonl.gz` | Previous fixed-gain baseline, unchanged by `c5c9f7c` |
