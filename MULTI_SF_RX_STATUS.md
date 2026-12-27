@@ -2,7 +2,7 @@
 
 **Snapshot date** — 2026-12-27
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison and needs less CPU time, but accepts slightly more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). The next step is a test of this version with live signals.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison and needs less CPU time, but accepts slightly more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. The next step is a live test with overlapping packets.
 
 ## Branches and verification
 
@@ -80,7 +80,24 @@ Both versions got the same signals, with soft decoding and the channel filter. T
 
 Sensitivity improved by 0.4 to 0.6 dB. The tolerance to a stronger packet of another SF improved in all 56 pairs, by 0.1 to 1.1 dB. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 26% in noise and 39% with traffic.
 
-The receiver has been tested with simulations and fixed-gain recordings. Live reception of this version, hardware AGC and front-end overload from strong adjacent channels remain untested.
+## Live test (`a944ab9`)
+
+On 2026-12-27, an LR2021 sent through cable and a step attenuator to a LimeSDR, at 915 MHz. The receiver ran with all eight SFs, soft decoding and fixed gain. No samples were lost.
+
+| Experiment | `multi-sf-rx` | `multi-sf-better-sync` |
+|---|---:|---:|
+| All SFs and coding rates at 125 kHz, 1 MS/s, of 176 | 176 | 176 |
+| The same packets at 1 MHz, 4 MS/s, of 176 | 176 | 176 |
+| Weak packets, coding rate 4/5, three levels per SF, of 1,620 | 672 | 1,059 |
+| Real noise for 97 seconds, frames | not run | 0 |
+
+`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live.
+
+- **Gain near the limit:** 1.0 dB on average (95% confidence ±0.1 dB). The simulation shows less, 0.4 to 0.6 dB, but it mixes all coding rates. With 4/5 only, earlier tests with a fixed SF also showed about 1 dB. SF5 was too weak for a good comparison, because the attenuator stayed at 40 dB or more.
+- **CPU load:** 24% of a core at 125 kHz and 89% at 1 MHz, with packets on air about half and a tenth of the time.
+- **False detection:** at 1 MHz, one SF5 frame of 208 bytes with a bad CRC came out during an SF10 packet with long interleaving. That packet arrived too. `multi-sf-rx` doesn't output this frame.
+
+Overlapping packets haven't been tested live with this version. Hardware AGC and front-end overload from strong adjacent channels also remain untested.
 
 ## Fixed stall in long interleaving
 
@@ -149,9 +166,9 @@ The five remaining foreign accepts were SF5 under SF6 at +4 dB with RX `0x32` (t
 
 ## Next steps in priority order
 
-### 1. Test with live signals
+### 1. Test overlapping packets live
 
-This version has only seen simulations and recordings. Receive packets of an LR1110 or LR2021 at all SFs with a radio, first one at a time, then with overlaps. Check for overflows at 1 MHz bandwidth, where the receiver needs about 0.9 (noise) to 1.9 cores (traffic) at the pace of a radio.
+This version has received live packets only one at a time. Repeat the 24 runs of the recorded overlaps with an LR1110 and an LR2021 through a splitter, and compare the counts with the recordings. At 1 MHz bandwidth, continuous traffic needs about 1.9 cores at the pace of a radio, so check for overflows there too. `multisf_live_a944ab9/section.sh` runs a section together with the sender.
 
 ### 2. Keep the last packets of a file
 
@@ -226,6 +243,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | Path | Contents |
 |---|---|
 | `multi_sf_report/README.txt`, `multi_sf_report/a944ab9/` | Report rebuild instructions and raw results of both versions |
+| `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
 | `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the fix |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
