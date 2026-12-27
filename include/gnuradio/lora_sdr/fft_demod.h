@@ -45,6 +45,13 @@ namespace gr {
        * constructor is in a private implementation
        * class. lora_sdr::fft_demod::make is the public interface for
        * creating new instances.
+       *
+       * \param soft_decoding
+       *        Use the magnitudes of all FFT bins instead of only the position of the highest one. Blocks with a coding
+       *        rate of 4/5 to 4/8 are decoded as a whole, and the output is the decision for every bit, +1 or -1.
+       *        With long interleaving and at 4/4 it is the log-likelihood ratio of every bit.
+       * \param max_log_approx
+       *        Use the max-log approximation for the log-likelihood ratios
        */
       static sptr make(bool soft_decoding, bool max_log_approx);
     };

@@ -5,6 +5,9 @@
     - Verified on frames of an SX1280 (SF5 to SF8), and in both directions with an SX1262, an LR1110 and an LR2021 (SF7 to SF12)
 - Add inverted IQ, selected with `invert_iq` of _lora\_tx_, _lora\_rx_, _modulate_ and _frame\_sync_. The LR20xx needs it at 203, 406 and 812 kHz, where it mirrors the spectrum with its standard setting
     - Verified in both directions with an LR2021 from 203 to 1000 kHz, see the README
+- Soft decoding now decodes each block of 4 + CR symbols as a whole at coding rates 4/5 to 4/8, including the first block with the header. Before, every codeword was decoded on its own, from the bits of the symbols
+    - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
+    - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header

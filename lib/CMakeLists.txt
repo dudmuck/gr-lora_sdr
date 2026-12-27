@@ -15,6 +15,7 @@ include_directories(${Boost_INCLUDE_DIR})
 link_directories(${Boost_LIBRARY_DIRS})
 list(APPEND lora_sdr_sources
     add_crc_impl.cc
+    block_decoder.cc
     crc_verif_impl.cc
     dewhitening_impl.cc
     gray_demap_impl.cc
