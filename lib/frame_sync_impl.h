@@ -49,9 +49,10 @@ namespace gr
       static constexpr float MIN_NET_ID_POWER = 0.3f; ///< of each one, relative to the upchirps, for find_disturbed_net_ids()
       static constexpr float MAX_NET_ID_POWER = 2;    ///< of one of another sync word there, relative to the strongest upchirp
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
-      /// For other_margin of find_disturbed_net_ids(), after sync_pattern has found the end of the preamble. Without it, more
-      /// frames near the sensitivity limit are rejected, as noise is higher than a weak network identifier.
-      static constexpr float OTHER_NET_ID_MARGIN = 0.05f;
+      static constexpr int MAX_FITTED_UPCHIRPS = 8;       ///< in fits_other_sync_word(), the last ones
+      static constexpr float MIN_OTHER_POWER = 0.25f;     ///< of a network identifier there, relative to the expected one
+      static constexpr float MIN_FITTED_LEVEL = 1.5f;     ///< amplitude of the upchirps there, relative to the noise
+      static constexpr float MIN_OTHER_ENERGY_GAIN = 1;   ///< of another sync word there, relative to the noise
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
       static constexpr float MIN_SYNC_PEAK = 4;       ///< of each one, relative to the mean of the bins, to accept a lower power
       static constexpr float MIN_SYNC_PEAK_RATIO = 0.2f; ///< this part of the highest peak of the upchirps is enough, too
@@ -295,15 +296,28 @@ namespace gr
           *          The minimum for the power of each one
           *  \param  min_sum
           *          The minimum for both together, relative to the mean of the bins
-          *  \param  other_margin
-          *          Another sync word is rejected when its amplitude is higher by this part of the amplitude of the strongest upchirp
           *  \param  upchirp_power
           *          Power of the strongest upchirp
           *  \param  offset
           *          Set to the distance of both from their expected values, -1 to 1
           */
-      bool find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float other_margin,
-                                  float upchirp_power, int &offset);
+      bool find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float upchirp_power, int &offset);
+
+      /**
+          *  \brief  Returns true when the network identifiers of another sync word fit better to the upchirps than the expected ones.
+          *
+          *  The phase of a transmitter changes evenly from one symbol to the next, or with a slow drift. So the upchirps tell
+          *  which phase and amplitude the network identifiers have. Noise or another signal at the place of an identifier can
+          *  be as strong, but seldom has the right phase, too.
+          *
+          *  \param  net_id_symbols
+          *          The symbols of the two network identifiers, after all corrections
+          *  \param  n_upchirps
+          *          Number of upchirps in preamble_raw_up
+          *  \param  offset
+          *          Set to the distance of the upchirps from bin 0, -1 to 1. The network identifiers have the same.
+          */
+      bool fits_other_sync_word(const gr_complex *net_id_symbols, int n_upchirps, int &offset);
 
       /**
           *  \brief  Fill in_down with the samples of a symbol, one per chip, with the present time offset m_sto_frac.

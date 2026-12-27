@@ -96,6 +96,28 @@ class qa_weak_frames(FrameSyncTestCase):
                     n_accepted += data.count(payload)
         self.assertLessEqual(n_accepted, 100)  # of 1800
 
+    def test_007_other_sync_word_with_the_wrong_phase(self):
+        """Another signal is as strong as the network identifier, and at the place of the expected one. Only its phase doesn't
+        fit to the preamble, except by chance."""
+        payload, n_frames = b"LoRa!", 200
+        for sf, snr in (5, 3), (7, -3), (9, -9):
+            n, rng = OS << sf, np.random.default_rng(sf)
+            frame = self._frame(payload.decode(), sf, sync_word=[0x12])
+            samples = [np.zeros(20 * n)]
+            for i in range(n_frames):
+                copy = frame[rng.integers(STEPS)::STEPS].copy()
+                # where 0x32 and 0x13 have the identifier that isn't the same
+                copy[(8 + i % 2) * n:(9 + i % 2) * n] += copy[:n] * np.exp(2j * np.pi * (3 * 8 / n * np.arange(n) + rng.random()))
+                copy *= np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy)))
+                samples += [copy, np.zeros(10 * n + rng.integers(n))]
+            for sync_word in 0x12, 0x32, 0x13:
+                data, _, _ = self._receive(samples, sf, snr=snr, sync_word=[sync_word], center_freq=4000000000, soft_decoding=True)
+                with self.subTest(sf=sf, sync_word=hex(sync_word)):
+                    if sync_word == 0x12:
+                        self.assertGreaterEqual(data.count(payload), 0.88 * n_frames)
+                    else:
+                        self.assertLessEqual(data.count(payload), 0.1 * n_frames)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)

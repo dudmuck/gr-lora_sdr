@@ -3,6 +3,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -657,8 +658,8 @@ namespace gr
             return abs(symbol_distance(net_ids[0], bin_idx)) <= 1 && abs(symbol_distance(m_sync_words[0], m_sync_words[1])) > 2;
         }
 
-        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float other_margin,
-                                                     float upchirp_power, int &offset)
+        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float upchirp_power,
+                                                     int &offset)
         {
             std::vector<float> power(m_number_of_bins);
             const auto power_at = [&](int bin) { return power[mod(bin, m_number_of_bins)]; };
@@ -682,8 +683,7 @@ namespace gr
                     {
                         const int bin = symbol + i - 1;
                         const float other = power_at(bin);
-                        const bool is_higher = std::sqrt(mean * other) > std::sqrt(absolute) + other_margin * std::sqrt(upchirp_power);
-                        if (abs(symbol_distance(m_sync_words[id], symbol)) > 2 && is_higher &&
+                        if (abs(symbol_distance(m_sync_words[id], symbol)) > 2 && other > normalized &&
                             other >= std::max(power_at(bin - 1), power_at(bin + 1)) && mean * other <= MAX_NET_ID_POWER * upchirp_power)
                             is_other[i] = true;
                     }
@@ -692,6 +692,103 @@ namespace gr
             const int best = std::max_element(total, total + 3) - total;
             offset = best - 1;
             return lowest[best] >= min_power && sum[best] >= min_sum && !is_other[best];
+        }
+
+        bool frame_sync_impl::fits_other_sync_word(const gr_complex *net_id_symbols, int n_upchirps, int &offset)
+        {
+            // The upchirps again, now with the final corrections
+            std::vector<gr_complex> symbol(m_number_of_bins);
+            std::vector<std::array<gr_complex, 3>> upchirps; // around bin 0
+            float power[3] = {0, 0, 0};
+            const int start = (int)m_os_factor * ((int)m_number_of_bins - k_hat + m_cfo_int) - my_roundf(m_os_factor * m_sto_frac);
+            for (int i = std::max(0, n_upchirps - MAX_FITTED_UPCHIRPS); i < n_upchirps; i++)
+            {
+                const int first = start + i * (int)m_samples_per_symbol;
+                if (first < 0 || first + m_samples_per_symbol > preamble_raw_up.size())
+                    continue;
+                for (uint32_t n = 0; n < m_number_of_bins; n++)
+                    symbol[n] = preamble_raw_up[first + n * m_os_factor] * CFO_frac_correc[n] *
+                                gr_complex(gr_expj(-2 * M_PI * m_cfo_int / m_number_of_bins * n));
+                get_symbol_val(&symbol[0], &m_downchirp[0]);
+                const gr_complex *bins = m_fft->get_outbuf();
+                upchirps.push_back({bins[m_number_of_bins - 1], bins[0], bins[1]});
+                for (int k = 0; k < 3; k++)
+                    power[k] += std::norm(upchirps.back()[k]);
+            }
+            offset = std::max_element(power, power + 3) - power - 1;
+            const int n = upchirps.size();
+            if (n < 2)
+                return false;
+            float upchirp_power = 0;
+            for (const auto &upchirp : upchirps)
+                upchirp_power = std::max(upchirp_power, std::norm(upchirp[offset + 1]));
+
+            // Network identifiers are multiples of 8, with about the power of the upchirps. Where the expected one is much higher,
+            // it is right, also when the carrier drifts so fast that its phase doesn't fit. When all symbols are offset by one
+            // chip, the phase of a network identifier changes with its value.
+            std::vector<gr_complex> others[2];
+            gr_complex expected[2], highest[2] = {0, 0};
+            float noise = 0;
+            for (int id = 0; id < 2; id++)
+            {
+                get_symbol_val(&net_id_symbols[id * m_number_of_bins], &m_downchirp[0]);
+                const auto value = [&](int net_id) {
+                    return m_fft->get_outbuf()[mod(net_id + offset, m_number_of_bins)] *
+                           gr_complex(gr_expj(-2 * M_PI * net_id * offset / m_number_of_bins));
+                };
+                expected[id] = value(m_sync_words[id]);
+                for (int net_id = 0; net_id < std::min<int>(m_number_of_bins, 16 * 8); net_id += 8)
+                {
+                    const gr_complex other = value(net_id);
+                    if (abs(symbol_distance(m_sync_words[id], net_id)) > 2 && std::norm(other) >= MIN_OTHER_POWER * std::norm(expected[id]) &&
+                        std::norm(other) <= MAX_NET_ID_POWER * upchirp_power)
+                    {
+                        others[id].push_back(other);
+                        if (std::norm(other) > std::norm(highest[id]))
+                            highest[id] = other;
+                    }
+                }
+                noise += std::accumulate(m_power.begin(), m_power.end(), 0.0f) / m_number_of_bins / 2;
+            }
+
+            // The highest energy of all symbols together, for all changes of the phase from one symbol to the next. Index
+            // MAX_FITTED_UPCHIRPS is network identifier 1.
+            using phases = std::array<gr_complex, MAX_FITTED_UPCHIRPS + 2>;
+            static const std::vector<phases> all_phases = [] {
+                constexpr int N_TURNS = 64, N_DRIFTS = 2;
+                constexpr double DRIFT_STEP = 0.04; // bins per symbol
+                std::vector<phases> all;
+                for (int drift = -N_DRIFTS; drift <= N_DRIFTS; drift++)
+                    for (int turn = 0; turn < N_TURNS; turn++)
+                    {
+                        all.emplace_back();
+                        for (int i = 0; i < MAX_FITTED_UPCHIRPS + 2; i++)
+                        {
+                            const double t = i - MAX_FITTED_UPCHIRPS;
+                            all.back()[i] = gr_expj(-M_PI * t * (drift * DRIFT_STEP * t + 2.0 * turn / N_TURNS));
+                        }
+                    }
+                return all;
+            }();
+            float level = 0, energy = 0, other_energy = 0;
+            for (const phases &phase : all_phases)
+            {
+                const gr_complex phase_1 = phase[MAX_FITTED_UPCHIRPS], phase_2 = phase[MAX_FITTED_UPCHIRPS + 1];
+                gr_complex sum(0, 0);
+                for (int i = 0; i < n; i++)
+                    sum += upchirps[i][offset + 1] * phase[MAX_FITTED_UPCHIRPS - n + i];
+                level = std::max(level, std::norm(sum) / (n * n));
+                const gr_complex with_1 = sum + expected[0] * phase_1, with_2 = sum + expected[1] * phase_2;
+                energy = std::max(energy, std::norm(with_1 + expected[1] * phase_2));
+                for (const gr_complex &other : others[0])
+                    other_energy = std::max(other_energy, std::norm(with_2 + other * phase_1));
+                for (const gr_complex &other : others[1])
+                    other_energy = std::max(other_energy, std::norm(with_1 + other * phase_2));
+                if (!others[0].empty() && !others[1].empty())
+                    other_energy = std::max(other_energy, std::norm(sum + highest[0] * phase_1 + highest[1] * phase_2));
+            }
+            const bool is_clear = m_pattern_found || level > MIN_FITTED_LEVEL * MIN_FITTED_LEVEL * noise;
+            return is_clear && other_energy - energy > MIN_OTHER_ENERGY_GAIN * (n + 2) * noise;
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -1278,18 +1375,19 @@ namespace gr
                         const bool is_id_1 = m_check_sync_words[0] && abs(symbol_distance(m_sync_words[0], netid1)) <= 2;
                         const bool is_id_2 = m_check_sync_words[1] && abs(symbol_distance(m_sync_words[1], netid2)) <= 2;
                         int offset;
+                        if (m_check_sync_words[0] && m_check_sync_words[1])
+                            is_other_sync_word = fits_other_sync_word(&net_ids_samp_dec[0], n_upchirps, offset);
                         if (m_pattern_found)
-                        { // The offset is open, and whether another sync word fits better. Noise can still have the highest bin.
+                        { // Noise can still have the highest bin.
                             if (!is_id_1 || !is_id_2 || abs(symbol_distance(netid1 - m_sync_words[0], netid2 - m_sync_words[1])) > 1)
                             {
-                                is_other_sync_word = !find_disturbed_net_ids(&net_ids_samp_dec[0], 0, 0, OTHER_NET_ID_MARGIN, powers.back(), offset);
                                 netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                                 netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
                             }
                         }
                         // noise or another signal can have the highest bin
                         else if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
-                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), MIN_NET_ID_SUM, 0, powers.back(), offset))
+                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), MIN_NET_ID_SUM, powers.back(), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                             netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
@@ -1297,6 +1395,8 @@ namespace gr
                         // the noise after another frame can have the right values, too
                         else if (m_check_sync_words[0])
                             too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
+                        if (abs(symbol_distance(m_sync_words[0], netid1)) > 2)
+                            is_other_sync_word = false; // rejected below, or one symbol off
                         too_weak |= !m_pattern_found && m_downchirp_power < min_power;
                         // When the gain of the receiver falls during the preamble, all these symbols are weak, but still stand out
                         // from the noise and other signals, which fall as well. Next to a strong signal with another spreading
