@@ -53,6 +53,26 @@ class qa_weak_frames(FrameSyncTestCase):
                 _, headers, _ = self._receive(samples, sf, snr=3, sync_word=[sync_word], center_freq=4000000000)
                 self.assertLessEqual(len(headers), 0.018 * n_frames)
 
+    def test_005_symbols_start_between_two_samples(self):
+        """All the power of a symbol is in one bin only when it begins at the right time."""
+        sf = 7
+        n = 1 << sf
+        chips = np.arange(n)
+        downchirp = np.exp(-2j * np.pi * (chips ** 2 / (2 * n) - chips / 2))
+        frame = self._frame("LoRa! " * 5, sf)
+        frames = [np.zeros(20 * OS * n)]
+        for offset in range(OS * STEPS):
+            frames += [frame[offset::STEPS], np.zeros(20 * OS * n)]
+        for invert_iq in False, True:
+            with self.subTest(invert_iq=invert_iq):
+                samples = np.concatenate(frames)
+                self._receive([samples.conj() if invert_iq else samples], sf, snr=50, invert_iq=invert_iq)
+                symbols = self.symbols.reshape(-1, n)
+                self.assertGreater(len(symbols), 30 * OS * STEPS)
+                power = np.abs(np.fft.fft(symbols * downchirp)) ** 2
+                share = power.max(axis=1) / power.sum(axis=1)
+                self.assertGreater(share.min(), 0.99)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)

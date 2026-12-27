@@ -57,6 +57,7 @@ class FrameSyncTestCase(LoraTestCase):
         tb.connect(src, rx, sink)
         tb.run()
         info = [pmt.to_python(tag.value) for tag in symbols.tags() if pmt.symbol_to_string(tag.key) == "frame_info"]
+        self.symbols = np.array(symbols.data(), np.complex64)
         return bytes(sink.data()), [i for i in info if i["is_header"]], np.array(log.data()).reshape(-1, 5)
 
     def _receive_copies(self, *args, **kwargs):

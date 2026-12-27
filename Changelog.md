@@ -12,6 +12,8 @@
 - _frame\_sync_ finds the end of the preamble from both network identifiers and the two downchirps together, instead of deciding about every symbol on its own. It no longer loses a frame when noise or another signal changes some symbols before the payload. In simulations near the sensitivity limit, 0.5% to 3.1% of the frames aren't synchronised instead of 4.5% to 16.5%
     - Within a few dB of the limit, slightly more frames are accepted whose sync word differs from the expected one in one symbol only: at most 2.5% instead of 1%, and 12% instead of 11% for frames with 0x12 when 0x22 is expected (SF5, -4 dB)
     - Only with a sync word that is checked in both symbols, and whose symbols aren't within 2 of 0
+- _frame\_sync_ interpolates between the samples, as symbols seldom begin exactly at one. Before, up to 5% of the power of a symbol was lost with 4 samples per chip
+    - Together with the two changes above and the decoding of whole blocks, recordings at 125 kHz and 4/5 have 10% packet loss at a 0.9 to 1.1 dB lower level than before (SF7 and SF12, with `soft_decoding`)
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header

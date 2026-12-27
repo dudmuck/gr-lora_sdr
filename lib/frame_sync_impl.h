@@ -154,7 +154,7 @@ namespace gr
 #endif
       // std::ofstream start_off_file;
       // std::ofstream netid_file;
-      int my_roundf(float number);
+      int my_roundf(float number) const;
       
       /**
           *  \brief  Estimate the value of fractional part of the CFO using RCTSL and correct the received preamble accordingly
@@ -347,6 +347,18 @@ namespace gr
           *  \brief  Set the state and the buffers as if all symbols of the preamble had been recognized
           */
       void resume_at_pattern_end();
+      /**
+          *  \brief  Correct the part of the time offset that is left after rounding it to samples (sfo_cum), with a cubic
+          *          interpolation. Changes nothing without oversampling.
+          *
+          *  \param  symbol
+          *          The decimated symbol. Samples next to the ends of the input keep their value.
+          *  \param  samples
+          *          The input it was taken from
+          *  \param  n_samples
+          *          The number of samples in the input
+          */
+      void interpolate_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples) const;
       /**
           *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
           */

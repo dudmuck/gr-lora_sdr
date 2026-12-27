@@ -110,7 +110,7 @@ namespace gr
             delete[] cx_in;
             kiss_fft_free(m_kiss_fft_cfg);
         }
-        int frame_sync_impl::my_roundf(float number)
+        int frame_sync_impl::my_roundf(float number) const
         {
             int ret_val = (int)(number > 0 ? int(number + 0.5) : std::ceil(number - 0.5));
             return ret_val;
@@ -753,6 +753,29 @@ namespace gr
             std::copy_n(stored.begin() + net_id_start, net_id_samp.size(), net_id_samp.begin());
             m_state = SYNC;
             symbol_cnt = QUARTER_DOWN;
+        }
+
+        void frame_sync_impl::interpolate_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples) const
+        {
+            if (m_os_factor < 2) // the signal takes the whole bandwidth, four samples aren't enough
+                return;
+
+            const float position = -sfo_cum * m_os_factor; // relative to the samples in in_down
+            const int before = std::floor(position);
+            const float d = position - before; // from the second one of four samples
+            const float weights[4] = {-d * (d - 1) * (d - 2) / 6, (d + 1) * (d - 1) * (d - 2) / 2,
+                                      -(d + 1) * d * (d - 2) / 2, (d + 1) * d * (d - 1) / 6};
+            const int start = (int)(m_os_factor / 2) - my_roundf(m_sto_frac * m_os_factor) + before - 1;
+            for (uint32_t i = 0; i < m_number_of_bins; i++)
+            {
+                const int first = start + (int)(m_os_factor * i);
+                if (first < 0 || first + 4 > n_samples)
+                    continue;
+                gr_complex sum(0, 0);
+                for (int k = 0; k < 4; k++)
+                    sum += weights[k] * samples[first + k];
+                symbol[i] = m_invert_iq ? std::conj(sum) : sum;
+            }
         }
 
         uint32_t frame_sync_impl::raw_up_index(int window) const
@@ -1487,6 +1510,7 @@ namespace gr
                 {
                     // output downsampled signal (with no STO but with CFO)
                     memcpy(&out[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
+                    interpolate_symbol(&out[0], in, ninput_items[0]);
                     items_to_consume = m_samples_per_symbol;
 
                     //   update sfo evolution
