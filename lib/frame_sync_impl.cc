@@ -657,7 +657,8 @@ namespace gr
             return abs(symbol_distance(net_ids[0], bin_idx)) <= 1 && abs(symbol_distance(m_sync_words[0], m_sync_words[1])) > 2;
         }
 
-        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float upchirp_power, int &offset)
+        bool frame_sync_impl::find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float other_margin,
+                                                     float upchirp_power, int &offset)
         {
             std::vector<float> power(m_number_of_bins);
             const auto power_at = [&](int bin) { return power[mod(bin, m_number_of_bins)]; };
@@ -681,7 +682,8 @@ namespace gr
                     {
                         const int bin = symbol + i - 1;
                         const float other = power_at(bin);
-                        if (abs(symbol_distance(m_sync_words[id], symbol)) > 2 && other > normalized &&
+                        const bool is_higher = std::sqrt(mean * other) > std::sqrt(absolute) + other_margin * std::sqrt(upchirp_power);
+                        if (abs(symbol_distance(m_sync_words[id], symbol)) > 2 && is_higher &&
                             other >= std::max(power_at(bin - 1), power_at(bin + 1)) && mean * other <= MAX_NET_ID_POWER * upchirp_power)
                             is_other[i] = true;
                     }
@@ -689,7 +691,7 @@ namespace gr
             }
             const int best = std::max_element(total, total + 3) - total;
             offset = best - 1;
-            return lowest[best] >= min_power && sum[best] >= MIN_NET_ID_SUM && !is_other[best];
+            return lowest[best] >= min_power && sum[best] >= min_sum && !is_other[best];
         }
 
         int frame_sync_impl::net_ids_counted_as_upchirps()
@@ -1242,6 +1244,7 @@ namespace gr
                     int netid1 = 0;
                     int netid2 = 0;
                     bool too_weak = false;
+                    bool is_other_sync_word = false;
                     if (net_id_in_buffer)
                     {
                         for (uint32_t i = 0; i < m_number_of_bins * 2; i++)
@@ -1276,17 +1279,17 @@ namespace gr
                         const bool is_id_2 = m_check_sync_words[1] && abs(symbol_distance(m_sync_words[1], netid2)) <= 2;
                         int offset;
                         if (m_pattern_found)
-                        { // Only the offset is open. Noise can still have the highest bin.
+                        { // The offset is open, and whether another sync word fits better. Noise can still have the highest bin.
                             if (!is_id_1 || !is_id_2 || abs(symbol_distance(netid1 - m_sync_words[0], netid2 - m_sync_words[1])) > 1)
                             {
-                                find_disturbed_net_ids(&net_ids_samp_dec[0], 0, powers.back(), offset);
+                                is_other_sync_word = !find_disturbed_net_ids(&net_ids_samp_dec[0], 0, 0, OTHER_NET_ID_MARGIN, powers.back(), offset);
                                 netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                                 netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
                             }
                         }
                         // noise or another signal can have the highest bin
                         else if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
-                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), powers.back(), offset))
+                            find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), MIN_NET_ID_SUM, 0, powers.back(), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
                             netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
@@ -1304,7 +1307,7 @@ namespace gr
                     }
                     one_symbol_off = 0;
 
-                    if (!net_id_in_buffer || too_weak)
+                    if (!net_id_in_buffer || too_weak || is_other_sync_word)
                     {
                         m_state = DETECT;
                         symbol_cnt = 0;
