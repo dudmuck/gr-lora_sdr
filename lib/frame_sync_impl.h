@@ -49,6 +49,9 @@ namespace gr
       static constexpr float MIN_NET_ID_POWER = 0.3f; ///< of each one, relative to the upchirps, for find_disturbed_net_ids()
       static constexpr float MAX_NET_ID_POWER = 2;    ///< of one of another sync word there, relative to the strongest upchirp
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
+      /// For other_margin of find_disturbed_net_ids(), after sync_pattern has found the end of the preamble. Without it, more
+      /// frames near the sensitivity limit are rejected, as noise is higher than a weak network identifier.
+      static constexpr float OTHER_NET_ID_MARGIN = 0.05f;
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
       static constexpr float MIN_SYNC_PEAK = 4;       ///< of each one, relative to the mean of the bins, to accept a lower power
       static constexpr float MIN_SYNC_PEAK_RATIO = 0.2f; ///< this part of the highest peak of the upchirps is enough, too
@@ -290,12 +293,17 @@ namespace gr
           *          The symbols of the two network identifiers, after all corrections
           *  \param  min_power
           *          The minimum for the power of each one
+          *  \param  min_sum
+          *          The minimum for both together, relative to the mean of the bins
+          *  \param  other_margin
+          *          Another sync word is rejected when its amplitude is higher by this part of the amplitude of the strongest upchirp
           *  \param  upchirp_power
           *          Power of the strongest upchirp
           *  \param  offset
           *          Set to the distance of both from their expected values, -1 to 1
           */
-      bool find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float upchirp_power, int &offset);
+      bool find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float min_sum, float other_margin,
+                                  float upchirp_power, int &offset);
 
       /**
           *  \brief  Fill in_down with the samples of a symbol, one per chip, with the present time offset m_sto_frac.

@@ -73,6 +73,29 @@ class qa_weak_frames(FrameSyncTestCase):
                 share = power.max(axis=1) / power.sum(axis=1)
                 self.assertGreater(share.min(), 0.99)
 
+    def test_006_other_sync_word_with_a_disturbed_identifier(self):
+        """Noise is often higher than a weak network identifier, but a clearly stronger one belongs to another sync word."""
+        payload, n_accepted = b"LoRa!", 0
+        for sf, snr, n_frames in (5, -3, 1200), (7, -9, 600):
+            n, rng = OS << sf, np.random.default_rng(sf)
+            frame = self._frame(payload.decode(), sf, sync_word=[0x12])
+            samples = [np.zeros(20 * n)]
+            for i in range(n_frames):
+                copy = frame[rng.integers(STEPS)::STEPS].copy()
+                # half the amplitude of the frame, where 0x32 and 0x13 have the identifier that isn't the same
+                expected = copy[:n] * np.exp(2j * np.pi * (3 * 8 / n * np.arange(n) + rng.random()))
+                copy[(8 + i % 2) * n:(9 + i % 2) * n] += 0.5 * expected
+                copy *= np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy)))
+                samples += [copy, np.zeros(10 * n + rng.integers(n))]
+            for sync_word in 0x12, 0x32, 0x13:
+                data, _, _ = self._receive(samples, sf, snr=snr, sync_word=[sync_word], center_freq=4000000000, soft_decoding=True)
+                if sync_word == 0x12:
+                    with self.subTest(sf=sf):
+                        self.assertGreaterEqual(data.count(payload), 0.965 * n_frames)
+                else:
+                    n_accepted += data.count(payload)
+        self.assertLessEqual(n_accepted, 100)  # of 1800
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)
