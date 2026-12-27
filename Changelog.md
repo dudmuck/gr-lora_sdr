@@ -12,7 +12,10 @@
 - Soft decoding now decodes each block of 4 + CR symbols as a whole at coding rates 4/5 to 4/8, including the first block with the header. Before, every codeword was decoded on its own, from the bits of the symbols
     - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
     - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
-- _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%. The search takes 20% to 80% more time, and is still 14 times faster than needed at SF5 and 1 MHz
+- _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%.
+- _frame\_sync_ needs less CPU time to look for preambles, also with the additional search between the bins. In noise at 125 kHz and 4 samples per chip, a receiver takes 4.3 ms per second of signal at SF5 instead of 16 ms, 1.5 ms at SF7 instead of 5.7 ms, and 1.2 ms at SF12 instead of 2.3 ms
+    - It searches up to 16 symbols per call when there is enough input, so the gain is smaller when the samples come in small portions
+    - It uses the FFT of GNU Radio (_gnuradio-fft_), which prepares each size once per computer. This takes up to 0.1 s when a spreading factor is used for the first time
 - _frame\_sync_ finds the end of the preamble from both network identifiers and the two downchirps together, instead of deciding about every symbol on its own. It no longer loses a frame when noise or another signal changes some symbols before the payload. In simulations near the sensitivity limit, 0.5% to 3.1% of the frames aren't synchronised instead of 4.5% to 16.5%
     - Within a few dB of the limit, slightly more frames are accepted whose sync word differs from the expected one in one symbol only: at most 2.5% instead of 1%, and 12% instead of 11% for frames with 0x12 when 0x22 is expected (SF5, -4 dB)
     - Only with a sync word that is checked in both symbols, and whose symbols aren't within 2 of 0

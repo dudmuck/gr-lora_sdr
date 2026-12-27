@@ -6,6 +6,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <vector>
 #include <gnuradio/io_signature.h>
 #include <volk/volk_alloc.hh>
@@ -80,9 +81,7 @@ namespace gr
             frame_cnt = 0;
             m_symb_numb = 0;
 
-            m_kiss_fft_cfg = kiss_fft_alloc(m_number_of_bins, 0, 0, 0);
-            cx_in = new kiss_fft_cpx[m_number_of_bins];
-            cx_out = new kiss_fft_cpx[m_number_of_bins];
+            init_fft();
             // register message ports
             message_port_register_in(pmt::mp("frame_info"));
             set_msg_handler(pmt::mp("frame_info"), [this](pmt::pmt_t msg)
@@ -106,9 +105,6 @@ namespace gr
          */
         frame_sync_impl::~frame_sync_impl()
         {
-            delete[] cx_out;
-            delete[] cx_in;
-            kiss_fft_free(m_kiss_fft_cfg);
         }
         int frame_sync_impl::my_roundf(float number) const
         {
@@ -395,32 +391,26 @@ namespace gr
                 CFO_frac_correc[n] = gr_expj(-2 * M_PI * m_cfo_frac / m_number_of_bins * n);
         }
 
-        uint32_t frame_sync_impl::get_symbol_val(const gr_complex *samples, gr_complex *ref_chirp)
+        void frame_sync_impl::init_fft()
         {
-            double sig_en = 0;
-            std::vector<float> fft_mag(m_number_of_bins);
-            volk::vector<gr_complex> dechirped(m_number_of_bins);
+            std::unique_ptr<gr::fft::fft_complex_fwd> &fft = m_ffts[m_sf];
+            if (!fft)
+                fft = std::make_unique<gr::fft::fft_complex_fwd>(m_number_of_bins);
+            m_fft = fft.get();
+            m_power.assign(m_number_of_bins, 0);
+        }
 
+        uint32_t frame_sync_impl::get_symbol_val(const gr_complex *samples, const gr_complex *ref_chirp)
+        {
             // Multiply with ideal downchirp
-            volk_32fc_x2_multiply_32fc(&dechirped[0], samples, ref_chirp, m_number_of_bins);
-
-            for (uint32_t i = 0; i < m_number_of_bins; i++)
-            {
-                cx_in[i].r = dechirped[i].real();
-                cx_in[i].i = dechirped[i].imag();
-            }
+            volk_32fc_x2_multiply_32fc(m_fft->get_inbuf(), samples, ref_chirp, m_number_of_bins);
             // do the FFT
-            kiss_fft(m_kiss_fft_cfg, cx_in, cx_out);
-
+            m_fft->execute();
             // Get magnitude
-            for (uint32_t i = 0u; i < m_number_of_bins; i++)
-            {
-                fft_mag[i] = cx_out[i].r * cx_out[i].r + cx_out[i].i * cx_out[i].i;
-                sig_en += fft_mag[i];
-            }
+            volk_32fc_magnitude_squared_32f(&m_power[0], m_fft->get_outbuf(), m_number_of_bins);
             // Return argmax here
-
-            return sig_en ? (std::distance(std::begin(fft_mag), std::max_element(std::begin(fft_mag), std::end(fft_mag)))) : -1;
+            const auto peak = std::max_element(m_power.begin(), m_power.end());
+            return *peak > 0 ? std::distance(m_power.begin(), peak) : -1;
         }
 
         int frame_sync_impl::merge_split_peak(int peak, const float *power) const
@@ -437,23 +427,21 @@ namespace gr
         float frame_sync_impl::normalized_powers(float *power) const
         {
             float total = 0;
-            volk_32fc_magnitude_squared_32f(power, reinterpret_cast<const gr_complex *>(cx_out), m_number_of_bins);
-            volk_32f_accumulator_s32f(&total, power, m_number_of_bins);
-            volk_32f_s32f_multiply_32f(power, power, total > 0 ? m_number_of_bins / total : 0, m_number_of_bins);
+            volk_32f_accumulator_s32f(&total, &m_power[0], m_number_of_bins);
+            volk_32f_s32f_multiply_32f(power, &m_power[0], total > 0 ? m_number_of_bins / total : 0, m_number_of_bins);
             return total / m_number_of_bins;
         }
 
-        std::vector<float> frame_sync_impl::symbol_powers(const gr_complex *samples, gr_complex *ref_chirp)
+        std::vector<float> frame_sync_impl::symbol_powers(const gr_complex *samples, const gr_complex *ref_chirp)
         {
-            std::vector<float> power(m_number_of_bins);
             get_symbol_val(samples, ref_chirp);
-            volk_32fc_magnitude_squared_32f(&power[0], reinterpret_cast<const gr_complex *>(cx_out), m_number_of_bins);
-            return power;
+            return m_power;
         }
 
         void frame_sync_impl::init_window_powers()
         {
             m_n_windows = 0;
+            m_oldest_window = 0;
             m_window_powers.assign(m_n_up_req * 2 * m_number_of_bins, 0);
             m_downchirp_half.resize(m_number_of_bins);
             for (uint32_t n = 0; n < m_number_of_bins; n++)
@@ -482,16 +470,15 @@ namespace gr
         {
             const int n_bins = m_number_of_bins;
             if (m_n_windows == m_n_up_req)
-            { // drop the oldest one
-                std::copy(m_window_powers.begin() + 2 * n_bins, m_window_powers.end(), m_window_powers.begin());
-                std::copy_n(preamble_raw.begin() + n_bins, (m_n_windows - 1) * n_bins, preamble_raw.begin());
-                std::copy_n(preamble_raw_up.begin() + m_samples_per_symbol, (m_n_windows - 1) * m_samples_per_symbol, preamble_raw_up.begin());
+            { // replace the oldest one
+                m_oldest_window = (m_oldest_window + 1) % m_n_up_req;
                 m_n_windows--;
             }
-            memcpy(&preamble_raw[m_n_windows * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
-            copy_input(&preamble_raw_up[m_n_windows * m_samples_per_symbol], samples, m_samples_per_symbol);
+            const int place = (m_oldest_window + m_n_windows) % m_n_up_req;
+            memcpy(&preamble_raw[place * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
+            copy_input(&preamble_raw_up[place * m_samples_per_symbol], samples, m_samples_per_symbol);
 
-            float *power = &m_window_powers[m_n_windows * 2 * n_bins];
+            float *power = &m_window_powers[place * 2 * n_bins];
             std::vector<float> bins(n_bins);
             for (int half : {0, 1})
             {
@@ -505,6 +492,17 @@ namespace gr
             return power;
         }
 
+        void frame_sync_impl::take_windows()
+        {
+            const auto sort = [this](std::vector<gr_complex> &samples, int window_size) {
+                std::rotate(samples.begin(), samples.begin() + m_oldest_window * window_size, samples.begin() + m_n_up_req * window_size);
+            };
+            sort(preamble_raw, m_number_of_bins);
+            sort(preamble_raw_up, m_samples_per_symbol);
+            m_oldest_window = 0;
+            m_n_windows = 0;
+        }
+
         int frame_sync_impl::common_peak() const
         {
             const int n = m_n_up_req, n_bins = m_number_of_bins, n_steps = 2 * n_bins; // of half a bin
@@ -513,14 +511,14 @@ namespace gr
 
             // One window with a high peak must not be enough. This is 1.5 times the share of a window at the minimum.
             const float limit = 1.5f * m_min_power_sum / n;
-            std::vector<float> sum(n_steps, 0), limited_sum(n_steps, 0);
+            const auto window = [&](int i) { return &m_window_powers[(m_oldest_window + i) % n * n_steps]; };
+            std::vector<float> limited_sum(n_steps, 0);
             for (int i = 0; i < n; i++)
+            {
+                const float *power = window(i);
                 for (int k = 0; k < n_steps; k++)
-                {
-                    const float power = m_window_powers[i * n_steps + k];
-                    sum[k] += power;
-                    limited_sum[k] += std::min(power, limit);
-                }
+                    limited_sum[k] += std::min(power[k], limit);
+            }
             int peak = std::max_element(limited_sum.begin(), limited_sum.end()) - limited_sum.begin();
             if (limited_sum[peak] < m_min_power_sum)
                 return -1;
@@ -529,10 +527,13 @@ namespace gr
                 std::vector<float> powers(n, 0);
                 for (int i = 0; i < n; i++)
                     for (int step = -2; step <= 2; step++)
-                        powers[i] = std::max(powers[i], m_window_powers[i * n_steps + mod(k + step, n_steps)]);
+                        powers[i] = std::max(powers[i], window(i)[mod(k + step, n_steps)]);
                 return powers;
             };
             // The limit makes the bins next to a strong peak as high as the peak, so look for one that is in two windows.
+            std::vector<float> sum(n_steps, 0);
+            for (int i = 0; i < n; i++)
+                volk_32f_x2_add_32f(&sum[0], &sum[0], window(i), n_steps);
             const int highest = std::max_element(sum.begin(), sum.end()) - sum.begin();
             std::vector<float> powers = powers_close_to(highest);
             std::nth_element(powers.begin(), powers.begin() + 1, powers.end(), std::greater<float>());
@@ -556,6 +557,31 @@ namespace gr
             if (peak % 2 && limited_sum[mod(peak + 1, n_steps)] > limited_sum[peak - 1])
                 bin = mod(bin + 1, n_bins);
             return merge_split_peak(bin, &limited_sum[0]);
+        }
+
+        void frame_sync_impl::downsample(const gr_complex *samples)
+        {
+            for (uint32_t ii = 0; ii < m_number_of_bins; ii++)
+                in_down[ii] = samples[(int)(m_os_factor / 2 + m_os_factor * ii - my_roundf(m_sto_frac * m_os_factor))];
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(&in_down[0], &in_down[0], m_number_of_bins);
+        }
+
+        int frame_sync_impl::detect_preamble(const gr_complex *samples)
+        {
+            const int highest_bin = get_symbol_val(&in_down[0], &m_downchirp[0]);
+            bin_idx_new = merge_split_peak(highest_bin, store_window(&samples[(int)(m_os_factor / 2)]));
+
+            // look for consecutive reference upchirps, and only keep the previous values that match the new one
+            const int matching = matching_windows(bin_idx_new);
+            std::copy_n(preamb_up_vals.begin() + symbol_cnt - matching, matching, preamb_up_vals.begin());
+            symbol_cnt = matching;
+            preamb_up_vals[symbol_cnt] = bin_idx_new;
+            symbol_cnt++;
+
+            // noise or another signal can have the highest bin in some of the windows
+            const bool all_match = symbol_cnt == (int)(m_n_up_req);
+            return all_match ? most_frequent(&preamb_up_vals[0], preamb_up_vals.size()) : common_peak();
         }
 
         int frame_sync_impl::matching_windows(int bin) const
@@ -603,8 +629,7 @@ namespace gr
 
         float frame_sync_impl::bin_power(int bin) const
         {
-            const kiss_fft_cpx &x = cx_out[mod(bin, m_number_of_bins)];
-            return x.r * x.r + x.i * x.i;
+            return m_power[mod(bin, m_number_of_bins)];
         }
 
         std::vector<float> frame_sync_impl::upchirp_powers(const gr_complex *upchirps, int n, float &highest_peak)
@@ -793,33 +818,9 @@ namespace gr
         }
         float frame_sync_impl::determine_snr(const gr_complex *samples)
         {
-            double tot_en = 0;
-            std::vector<float> fft_mag(m_number_of_bins);
-            std::vector<gr_complex> dechirped(m_number_of_bins);
-
-            kiss_fft_cfg cfg = kiss_fft_alloc(m_number_of_bins, 0, 0, 0);
-
-            // Multiply with ideal downchirp
-            volk_32fc_x2_multiply_32fc(&dechirped[0], samples, &m_downchirp[0], m_number_of_bins);
-
-            for (uint32_t i = 0; i < m_number_of_bins; i++)
-            {
-                cx_in[i].r = dechirped[i].real();
-                cx_in[i].i = dechirped[i].imag();
-            }
-            // do the FFT
-            kiss_fft(cfg, cx_in, cx_out);
-
-            // Get magnitude
-            for (uint32_t i = 0u; i < m_number_of_bins; i++)
-            {
-                fft_mag[i] = cx_out[i].r * cx_out[i].r + cx_out[i].i * cx_out[i].i;
-                tot_en += fft_mag[i];
-            }
-            free(cfg);
-
-            int max_idx = std::distance(std::begin(fft_mag), std::max_element(std::begin(fft_mag), std::end(fft_mag)));
-            float sig_en = fft_mag[max_idx];
+            const int max_idx = get_symbol_val(samples, &m_downchirp[0]);
+            const double tot_en = std::accumulate(m_power.begin(), m_power.end(), 0.0);
+            const float sig_en = bin_power(max_idx);
             return 10 * log10(sig_en / (tot_en - sig_en));
         }
 
@@ -937,12 +938,7 @@ namespace gr
             init_window_powers();
             m_pattern.configure(m_number_of_bins, m_sync_words);
 
-            delete[] cx_in;
-            delete[] cx_out;
-            kiss_fft_free(m_kiss_fft_cfg);
-            m_kiss_fft_cfg = kiss_fft_alloc(m_number_of_bins, 0, 0, 0);
-            cx_in = new kiss_fft_cpx[m_number_of_bins];
-            cx_out = new kiss_fft_cpx[m_number_of_bins];
+            init_fft();
             set_output_multiple(m_number_of_bins);
         }
 
@@ -1000,11 +996,7 @@ namespace gr
                 break;
             }
 
-            // downsampling
-            for (uint32_t ii = 0; ii < m_number_of_bins; ii++)
-                in_down[ii] = in[(int)(m_os_factor / 2 + m_os_factor * ii - my_roundf(m_sto_frac * m_os_factor))];
-            if (m_invert_iq)
-                volk_32fc_conjugate_32fc(&in_down[0], &in_down[0], m_number_of_bins);
+            downsample(in);
 
             if (m_pattern.is_active() && is_pattern_end(in))
             {
@@ -1018,23 +1010,22 @@ namespace gr
             {
             case DETECT:
             {
-                const int highest_bin = get_symbol_val(&in_down[0], &m_downchirp[0]);
-                bin_idx_new = merge_split_peak(highest_bin, store_window(&in[(int)(m_os_factor / 2)]));
-
-                // look for consecutive reference upchirps, and only keep the previous values that match the new one
-                const int matching = matching_windows(bin_idx_new);
-                std::copy_n(preamb_up_vals.begin() + symbol_cnt - matching, matching, preamb_up_vals.begin());
-                symbol_cnt = matching;
-                preamb_up_vals[symbol_cnt] = bin_idx_new;
-                symbol_cnt++;
-
-                // noise or another signal can have the highest bin in some of the windows
-                const bool all_match = symbol_cnt == (int)(m_n_up_req);
-                const int peak = all_match ? most_frequent(&preamb_up_vals[0], preamb_up_vals.size()) : common_peak();
+                // A call costs more than a window of a low spreading factor, so search all windows that are there, up to a limit.
+                // m_pattern takes one window per call.
+                const int available = std::min(ninput_items[0] - 2 * m_os_factor, items_to_new_sf);
+                int searched = 0; // samples of the windows without a preamble
+                int peak = detect_preamble(in);
+                for (int i = 1; peak == -1 && i < MAX_WINDOWS_PER_CALL && !m_pattern.is_active() &&
+                                available - searched >= 2 * (int)m_samples_per_symbol; i++)
+                {
+                    searched += m_samples_per_symbol;
+                    downsample(&in[searched]);
+                    peak = detect_preamble(&in[searched]);
+                }
 
                 if (peak != -1)
                 {
-                    m_n_windows = 0;
+                    take_windows();
                     additional_upchirps = 0;
                     m_state = SYNC;
                     symbol_cnt = 0;
@@ -1047,10 +1038,10 @@ namespace gr
                     memcpy(&net_id_samp[0], &preamble_raw_up[raw_up_index(0) - m_samples_per_symbol / 4], m_samples_per_symbol / 4 * sizeof(gr_complex));
 
                     // perform the coarse synchronization
-                    items_to_consume = m_os_factor * ((int)(m_number_of_bins - k_hat));
+                    items_to_consume = searched + m_os_factor * ((int)(m_number_of_bins - k_hat));
                 }
                 else
-                    items_to_consume = m_samples_per_symbol;
+                    items_to_consume = searched + m_samples_per_symbol;
                 items_to_output = 0;
                 break;
             }

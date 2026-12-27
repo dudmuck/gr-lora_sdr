@@ -43,7 +43,7 @@ if(NOT lora_sdr_sources)
 endif(NOT lora_sdr_sources)
 
 add_library(gnuradio-lora_sdr SHARED ${lora_sdr_sources})
-target_link_libraries(gnuradio-lora_sdr gnuradio::gnuradio-runtime)
+target_link_libraries(gnuradio-lora_sdr PUBLIC gnuradio::gnuradio-runtime PRIVATE gnuradio::gnuradio-fft)
 target_include_directories(gnuradio-lora_sdr
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
     PUBLIC $<INSTALL_INTERFACE:include>

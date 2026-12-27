@@ -50,6 +50,7 @@ GR_ADD_TEST(qa_crc ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradi
 GR_ADD_TEST(qa_block_decoding ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_block_decoding.py)
 GR_ADD_TEST(qa_deinterleaver ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_deinterleaver.py)
 GR_ADD_TEST(qa_frame_sync ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_frame_sync.py)
+GR_ADD_TEST(qa_preamble_search ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_preamble_search.py)
 GR_ADD_TEST(qa_weak_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_weak_frames.py)
 GR_ADD_TEST(qa_wide_bandwidths ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_wide_bandwidths.py)
 GR_ADD_TEST(qa_multi_sf ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_multi_sf.py)

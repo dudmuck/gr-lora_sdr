@@ -39,15 +39,19 @@ class FrameSyncTestCase(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
-    def _receive(self, frames, sf, snr=None, tags=(), **kwargs):
+    def _receive(self, frames, sf, snr=None, tags=(), input_buffer=None, **kwargs):
         """Payload bytes, frame information of the headers and logged values of a receiver for 8 preamble symbols. All
-        frames in one flowgraph, as GNU Radio doesn't free the buffers of a receiver and their number is limited."""
+        frames in one flowgraph, as GNU Radio doesn't free the buffers of a receiver and their number is limited. The
+        receiver never gets more than input_buffer samples at once."""
         samples = np.concatenate(frames)
         if snr is not None:
             rng = np.random.default_rng(1)
             noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
             samples = samples + noise * np.sqrt(0.5 * 10 ** (-snr / 10))
         src = blocks.vector_source_c(samples.astype(np.complex64), False, 1, tags)
+        if input_buffer:
+            src.set_min_output_buffer(input_buffer)
+            src.set_max_output_buffer(input_buffer)
         rx = lora_sdr.lora_sdr_lora_rx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=OS * BW, sf=sf, ldro_mode=0,
                                        print_rx=[False, False], **kwargs)
         sink, symbols, log = blocks.vector_sink_b(), blocks.vector_sink_c(), blocks.vector_sink_f()
