@@ -2,14 +2,14 @@
 
 **Snapshot date** — 2026-12-27
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison and needs less CPU time, but accepts slightly more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. The next step is to reduce the packets accepted from networks with a similar sync word.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). It was tested on recordings, not live.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `76ea175` | 94/94 | Local only |
-| `better-sync` (fixed SF) | `02b4d52` | 83/83 | Local only |
+| `multi-sf-better-sync` | `1c148ce` | 95/95 | Local only |
+| `better-sync` (fixed SF) | `d0f6b2b` | 84/84 | Local only |
 | `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `6a0916f`, without `7bc6bd4` and `bdf0e76` |
 | `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
 | `long-interleaving` | `6022406` | 28/28 | 2 ahead of `fork/long-interleaving` (`513e6b4`) |
@@ -58,26 +58,29 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `ae48712` | Faster preamble search: up to 16 windows per call, with GNU Radio's FFT. Reception is unchanged. |
 | `02b4d52` | A frame is rejected again when another sync word fits clearly better than the expected one. `0535ac9` had weakened this check. |
 | `76ea175` | The last frames of a file are no longer lost, see [below](#fixed-loss-at-the-end-of-a-file). |
+| `d0f6b2b` | The sync word is checked with the phase of the preamble, see [below](#sync-word-check-with-the-phase-of-the-preamble-d0f6b2b). It replaces the check of `02b4d52`. |
 
-## Full receiver (`a944ab9`)
+## Full receiver (`1c148ce`)
 
 Both versions got the same signals, with soft decoding and the channel filter. The [performance report](docs/multi_sf_performance.html) has the details.
 
-| Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`a944ab9`) |
+| Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`1c148ce`) |
 |---|---:|---:|
 | SNR for 90% reception, SF7 / SF12 | −9.1 / −22.5 dB | −9.6 / −22.9 dB |
-| Simulated overlaps, 56 ordered SF pairs at five levels, of 41,160 | 28,631 | 30,836 |
+| Simulated overlaps, 56 ordered SF pairs at five levels, of 41,160 | 28,631 | 30,857 |
 | Stronger packets in these overlaps, of 183,140 | 183,137 | 183,132 |
 | All eight SFs at random times, two packets on air on average, lost | 4.3% | 2.5% |
 | Recordings, one packet at a time, of 624 | 624 | 624 |
-| Recorded overlaps, weaker packets, of 1,230 | 1,003 | 1,058 |
-| TX `0x12`, six foreign RX words during overlaps, of 98,784 | **12** | **33** |
-| Noise alone for 60 minutes, frames with a bad CRC (none passed) | 2 | 5 |
+| Recorded overlaps, weaker packets, of 1,230 | 1,003 | 1,060 |
+| TX `0x12`, six foreign RX words during overlaps, of 98,784 | 12 | 9 |
+| Noise alone for 60 minutes, frames with a bad CRC (none passed) | 2 | 4 |
 | Incorrect payloads that passed CRC, sensitivity runs, of 15,120 | 8 | 5 |
-| Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 8 |
-| CPU load at 125 kHz, noise / traffic, in % of one core | 9 / 14 | 4 / 10 |
+| Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 9 |
+| CPU load at 125 kHz, noise / traffic, in % of one core | 9 / 14 | 5 / 11 |
 
-Sensitivity improved by 0.4 to 0.6 dB. The tolerance to a stronger packet of another SF improved in all 56 pairs, by 0.1 to 1.1 dB. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 26% in noise and 39% with traffic.
+Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.1 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 26% in noise and 39% with traffic, measured with `a944ab9`.
+
+The phase check costs nothing measurable with traffic. In noise, the load at 1 MHz bandwidth rose from 33% to 37%, see [next step 6](#6-stop-the-pattern-search-after-a-false-detection).
 
 ## Live test (`a944ab9`)
 
@@ -90,7 +93,7 @@ On 2026-12-27, an LR2021 sent through cable and a step attenuator to a LimeSDR, 
 | Weak packets, coding rate 4/5, three levels per SF, of 1,620 | 672 | 1,059 |
 | Real noise for 97 seconds, frames | not run | 0 |
 
-`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live.
+`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live. With the later phase check (`1c148ce`), 1,078 of them arrive.
 
 - **Gain near the limit:** 1.0 dB on average (95% confidence ±0.1 dB). The simulation shows less, 0.4 to 0.6 dB, but it mixes all coding rates. With 4/5 only, earlier tests with a fixed SF also showed about 1 dB. SF5 was too weak for a good comparison, because the attenuator stayed at 40 dB or more.
 - **CPU load:** 24% of a core at 125 kHz and 89% at 1 MHz, with packets on air about half and a tenth of the time.
@@ -117,8 +120,31 @@ On 2026-12-27, an LR1110 and an LR2021 sent at the same time through a splitter 
 - **500 kHz bandwidth, 2 MS/s:** all 220 weaker and 4,949 stronger packets arrived in four pairs below the limits. The LR1110 can't use 1 MHz at 915 MHz.
 - **1 MHz without pauses:** all 4,514 packets of the LR2021 alone arrived. The load was 119% of a core, including tuning to the channel and recording.
 - **Foreign packets:** receivers with six other sync words accepted 9 of 7,440 weaker packets, compared with 2 for `multi-sf-rx`, and none of the stronger ones.
+- **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted.
 
 Three or more overlapping packets, hardware AGC and front-end overload from strong adjacent channels haven't been tested live.
+
+## Sync word check with the phase of the preamble (`d0f6b2b`)
+
+**Cause of the foreign packets.** `0x12` and the words that get through differ in one of the two sync symbols only. In the nine cases of the live test, this symbol was weak, and noise or the other packet was about as strong at the expected bin. The old check compared powers only. The phase tells them apart: upchirps and sync symbols of one transmitter lie on one phase line, whose slope is the carrier offset. In at least six of the nine cases, the symbol that was sent fits this line and the expected bin doesn't.
+
+**The check.** `fits_other_sync_word()` in [frame_sync_impl.cc](lib/frame_sync_impl.cc) looks for the phase line with the highest energy of up to eight upchirps and both sync symbols, for the expected sync word and for others that differ in one symbol or have the highest bins in both. It allows a drift of up to 0.08 bins per symbol. A frame is rejected when another sync word has more energy by `MIN_OTHER_ENERGY_GAIN` times the noise.
+
+- **Offset:** the sync symbols have the same offset in bins as the upchirps (2,329 of 2,329 packets). With an offset of one chip, the phase of a sync symbol also changes by 2π · value / 2^SF.
+- **Limits:** another symbol counts only with at least a quarter of the power of the expected one, because a fast drift would otherwise reject strong frames ([test 006](python/lora_sdr/qa_frame_sync.py)). It must also have at most twice the power of the strongest upchirp. Use the upchirps after the fine corrections for this: with the values before them, two strong foreign frames got in.
+- **Don't require a local peak** at the other symbol. Peaks between two bins are common, and in the recorded decisions this let about 60 times as many foreign packets through.
+
+The strictness is a trade-off. With a margin of 0.5 instead of 1, the recorded decisions gave 12 instead of 14 foreign packets and lost 40 instead of 31 of 21,912 own ones.
+
+| Fixed SF (`lora_rx`), soft decoding | `02b4d52` | `d0f6b2b` |
+|---|---:|---:|
+| Recordings near the limit, SF7, own packets, of 6,000 | 5,301 | 5,337 |
+| Recordings near the limit, SF12, own packets, of 1,200 | 748 | 748 |
+| The same SF7 recordings with RX `0x13` and `0x32`, of 12,000 | 16 | 3 |
+| Simulated near the limit, SF5 to SF12, own packets, of 21,960 | 19,300 | 19,425 |
+| The same with RX `0x13` and `0x32`, of 43,920 | 105 | 19 |
+
+Test 007 in [qa_weak_frames.py](python/lora_sdr/qa_weak_frames.py) puts a signal as strong as the sync symbol at the expected bin, with a random phase. Without the check, 403 of 1,200 foreign packets were accepted and 400 of 600 own ones received. With it, it was 58 and 555.
 
 ## Fixed loss at the end of a file
 
@@ -202,21 +228,20 @@ The five remaining foreign accepts were SF5 under SF6 at +4 dB with RX `0x32` (t
 
 ## Next steps in priority order
 
-### 1. Reduce the remaining foreign accepts during overlaps
+### 1. Test the sync word check live, and look at the remaining foreign accepts
 
-With TX `0x12` during stronger packets of another SF, 33 of 98,784 came through, compared with 12 on `397c39b`:
+With TX `0x12` during stronger packets of another SF, 9 of 98,784 came through, compared with 12 on `397c39b`:
 
 | RX sync word | `0x11` | `0x13` | `0x22` | `0x32` | `0x42` | `0x34` |
 |---|---:|---:|---:|---:|---:|---:|
 | `397c39b` | 1 | 1 | 3 | 5 | 2 | 0 |
-| `590a9a4`, before the fix | 11 | 21 | 30 | 27 | 8 | 0 |
-| `a944ab9`, with `02b4d52` | 4 | 6 | 7 | 11 | 5 | 0 |
+| `590a9a4`, without a working check | 11 | 21 | 30 | 27 | 8 | 0 |
+| `a944ab9`, comparing the power only (`02b4d52`) | 4 | 6 | 7 | 11 | 5 | 0 |
+| `1c148ce`, with the phase (`d0f6b2b`) | 2 | 0 | 6 | 1 | 0 | 0 |
 
-All five affected words differ from `0x12` in one digit. Of the 33, 10 were at SF5. None of the 439,968 stronger packets was accepted. In the live test with overlaps, it was 9 of 7,440 (`0x13` 1, `0x22` 1, `0x32` 5, `0x42` 2), compared with 2 for `multi-sf-rx`. The results per SF pair are in `multi_sf_report/a944ab9/x.jsonl`.
+Of the 9, 7 were at SF5 and 2 at SF10. None of the 439,968 stronger packets was accepted. The results per SF pair are in `multi_sf_report/1c148ce/x.jsonl`. `0535ac9` had caused the increase: it finds the sync word and the downchirps together, but the check after it was ignored.
 
-The increase came from `0535ac9`. It finds the sync word and the downchirps together and lets another sync word be slightly stronger, but the check after it was ignored. On 70,560 packets, the commit before it accepted 13 and `0535ac9` 93. With `02b4d52`, the check in [find_disturbed_net_ids()](lib/frame_sync_impl.cc) counts again, with a margin of 5% of the upchirp amplitude (`OTHER_NET_ID_MARGIN`).
-
-The fix costs 28 of 41,160 own packets in the overlaps and 30 of 15,120 in noise. Well below the sensitivity limit it costs more: with very short packets, payloads received at SF7 and −12 dB fell from 71% to 67%, compared with 35% before `0535ac9`. Test every further change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
+The check has seen live signals only as recordings. Repeat the live overlap test with it, including RX words that differ in one digit. Test every further change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
 
 **Earlier findings with `ee0d924`**
 
@@ -244,9 +269,9 @@ Start with SF5 under SF6, seed 714, flat gain, RX `0x22`. Payload indices 17 and
 
 ### 2. Trace incorrect payloads that passed CRC
 
-These occurred in noise, before any list decoding: 5 of 15,120 packets with `a944ab9` and 8 with `397c39b`. In the cases examined on `397c39b`, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
+These occurred in noise, before any list decoding: 5 of 15,120 packets with `1c148ce` and 8 with `397c39b`. In the cases examined on `397c39b`, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
 
-Start with SF7, seed 2, −10 dB, where both versions have entries in `wrong_valid` (`multi_sf_report/a944ab9/f.jsonl`). Replay the matching noise job from `397c39b/j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
+Start with SF7, seed 2, −10 dB, where both versions have entries in `wrong_valid` (`multi_sf_report/1c148ce/f.jsonl`). Replay the matching noise job from `397c39b/j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
 
 ### 3. Improve decoding during collisions
 
@@ -262,17 +287,23 @@ Keep this experimental. Check exact transmitted bytes independently of the CRC, 
 
 Compare fixed gain and AGC on the same input levels, with and without overlaps. Prioritize SF5 under SF8 at +6 dB and SF6 under SF10 at +8 dB. Record gain timing, clipping, settling behavior and exact payloads. The software gain profiles do not model those hardware effects.
 
+### 6. Stop the pattern search after a false detection
+
+After a detection, [sync_pattern](lib/sync_pattern.cc) looks for the sync word and the downchirps in every window until something stops it. In noise, a window often passes for a weak upchirp, so the search goes on long after a false detection. Meanwhile, each work call handles one window instead of up to 16. In a 15-second noise file at 1 MHz, the search ran for 116,000 windows before `d0f6b2b` and for 150,000 with it, because fewer false frames are accepted, which also stops it. The work function of `frame_sync` takes the same time in both versions, so the higher load in noise probably comes from the additional calls. A limit on the number of windows without a clear upchirp could lower the load, but must not lose frames with a long preamble.
+
 ## Evidence to retain
 
 Paths below are relative to the sibling capture directory. The review's temporary builds and one-off scripts may expire. Preserve a portable replay harness and per-packet logs with the next experiment.
 
 | Path | Contents |
 |---|---|
-| `multi_sf_report/README.txt`, `multi_sf_report/a944ab9/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/README.txt`, `multi_sf_report/1c148ce/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/a944ab9/` | The same for the version before the phase check |
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
-| `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the fix |
+| `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the first fix |
+| `multi_sf_report/phase_check/` | The check with the phase: the nine live cases, recorded decisions, comparison of rules and results. Start with `README.txt` |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |

@@ -67,12 +67,12 @@ With an implicit header at SF12, the SX1262 we tested read the first payload sym
 - 812.5 and 1000 kHz: SF5 to SF12 with coding rates 1 to 7 and an explicit header, and one coding rate per spreading factor with an implicit header; payloads of 13 bytes, and of 253 bytes at SF5, SF7 and SF12
 - 203.125, 250, 406.25 and 500 kHz: SF5, SF7 and SF12 with coding rates 1 and 7 and an explicit header, payloads of 13 bytes
 
-\**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate and CRC result. All 8 spreading factors at 125 kHz and 500 kS/s take about 4 % of one core of a desktop CPU in noise and 10 % with traffic, when a file is processed as fast as possible. With samples that arrive in small portions, as from a radio, it is about 26 % and 39 %. Tested with recorded frames of an LR1110 and an LR2021, and soft-decision decoding:
+\**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate and CRC result. All 8 spreading factors at 125 kHz and 500 kS/s take about 5 % of one core of a desktop CPU in noise and 11 % with traffic, when a file is processed as fast as possible. With samples that arrive in small portions, as from a radio, it is about 26 % and 39 %. Tested with recorded frames of an LR1110 and an LR2021, and soft-decision decoding:
 - One frame at a time: all 624 received.
 - Live with an LR2021 and a LimeSDR, all spreading factors and coding rates: all 352 received, half of them at 125 kHz and half at 1 MHz (4 MS/s).
-- During a stronger frame with another spreading factor (simulated): 90 % are still received when the other one is about 6 dB (SF5) to 24 dB (SF12) stronger.
+- During a stronger frame with another spreading factor (simulated): 90 % are still received when the other one is about 6 dB (SF5) to 23 dB (SF12) stronger.
 - All 8 spreading factors at random times and the same power (simulated): 2.5 % lost with two frames on air on average, nearly all of them at SF5.
-- Frames of another network can be received by mistake when a stronger frame overlaps them and the sync words differ in one digit only: 33 of 98,784 (simulated).
+- Frames of another network can be received by mistake when a stronger frame overlaps them and the sync words differ in one digit only: 9 of 98,784 (simulated).
 
 Use soft-decision decoding (`soft_decoding`), which is off by default. With it, blocks at coding rates 4/5 to 4/8 are decoded as a whole.
 
