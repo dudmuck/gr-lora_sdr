@@ -9,6 +9,9 @@
     - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
     - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
 - _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%. The search takes 20% to 80% more time, and is still 14 times faster than needed at SF5 and 1 MHz
+- _frame\_sync_ finds the end of the preamble from both network identifiers and the two downchirps together, instead of deciding about every symbol on its own. It no longer loses a frame when noise or another signal changes some symbols before the payload. In simulations near the sensitivity limit, 0.5% to 3.1% of the frames aren't synchronised instead of 4.5% to 16.5%
+    - Within a few dB of the limit, slightly more frames are accepted whose sync word differs from the expected one in one symbol only: at most 2.5% instead of 1%, and 12% instead of 11% for frames with 0x12 when 0x22 is expected (SF5, -4 dB)
+    - Only with a sync word that is checked in both symbols, and whose symbols aren't within 2 of 0
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header

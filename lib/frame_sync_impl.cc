@@ -71,6 +71,7 @@ namespace gr
 
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
+            m_pattern.configure(m_number_of_bins, m_sync_words);
 
             bin_idx = 0;
             symbol_cnt = 0;
@@ -442,6 +443,14 @@ namespace gr
             return total / m_number_of_bins;
         }
 
+        std::vector<float> frame_sync_impl::symbol_powers(const gr_complex *samples, gr_complex *ref_chirp)
+        {
+            std::vector<float> power(m_number_of_bins);
+            get_symbol_val(samples, ref_chirp);
+            volk_32fc_magnitude_squared_32f(&power[0], reinterpret_cast<const gr_complex *>(cx_out), m_number_of_bins);
+            return power;
+        }
+
         void frame_sync_impl::init_window_powers()
         {
             m_n_windows = 0;
@@ -678,6 +687,74 @@ namespace gr
                 additional_upchirps++;
         }
 
+        void frame_sync_impl::start_pattern()
+        {
+            // Without the check of the sync word, or when an identifier looks like an upchirp, there is no pattern
+            if (!m_check_sync_words[0] || !m_check_sync_words[1] ||
+                abs(symbol_distance(0, m_sync_words[0])) <= 2 || abs(symbol_distance(0, m_sync_words[1])) <= 2)
+                return;
+
+            std::vector<std::vector<float>> powers;
+            for (int i = 0; i < up_symb_to_use; i++)
+                powers.push_back(symbol_powers(&preamble_upchirps[i * m_number_of_bins], &m_downchirp[0]));
+            m_pattern.start(powers);
+            m_pattern_state.next_window = nitems_read(0);
+            m_pattern_state.k_hat = k_hat;
+            m_pattern_state.sto_frac = m_sto_frac;
+            m_pattern_state.cfo_frac = m_cfo_frac;
+            m_pattern_state.cfo_frac_correc = CFO_frac_correc;
+            m_pattern_state.upchirps = preamble_upchirps;
+            m_pattern_state.samples.assign(preamble_raw_up.begin(), preamble_raw_up.begin() + raw_up_index(0));
+        }
+
+        bool frame_sync_impl::is_pattern_end(const gr_complex *samples)
+        {
+            const uint64_t position = nitems_read(0);
+            if (position != m_pattern_state.next_window)
+            {
+                if (position + m_samples_per_symbol != m_pattern_state.next_window) // not the last one again, after a rejection
+                    m_pattern.stop();
+                return false;
+            }
+            m_pattern_state.next_window += m_samples_per_symbol;
+
+            std::vector<gr_complex> &stored = m_pattern_state.samples;
+            if (m_pattern.n_windows() == sync_pattern::MAX_WINDOWS) // the oldest one is dropped
+                stored.erase(stored.begin(), stored.begin() + m_samples_per_symbol);
+            stored.resize(stored.size() + m_samples_per_symbol);
+            copy_input(&stored[stored.size() - m_samples_per_symbol], samples, m_samples_per_symbol);
+
+            std::vector<gr_complex> window(m_number_of_bins);
+            const int start = (int)(m_os_factor / 2) - my_roundf(m_pattern_state.sto_frac * m_os_factor);
+            for (uint32_t i = 0; i < m_number_of_bins; i++)
+                window[i] = samples[start + (int)(m_os_factor * i)];
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(&window[0], &window[0], m_number_of_bins);
+            volk_32fc_x2_multiply_32fc(&window[0], &window[0], &m_pattern_state.cfo_frac_correc[0], m_number_of_bins);
+            return m_pattern.add(symbol_powers(&window[0], &m_downchirp[0]), symbol_powers(&window[0], &m_upchirp[0]));
+        }
+
+        void frame_sync_impl::resume_at_pattern_end()
+        {
+            k_hat = m_pattern_state.k_hat;
+            m_sto_frac = m_pattern_state.sto_frac;
+            m_cfo_frac = m_pattern_state.cfo_frac;
+            CFO_frac_correc = m_pattern_state.cfo_frac_correc;
+            preamble_upchirps = m_pattern_state.upchirps;
+            cfo_frac_sto_frac_est = true;
+            up_val = 0;
+            additional_upchirps = m_pattern.first_net_id();
+            down_val = m_pattern.down_bin();
+            m_n_windows = 0;
+
+            const std::vector<gr_complex> &stored = m_pattern_state.samples;
+            const uint32_t net_id_start = raw_up_index(additional_upchirps) - m_samples_per_symbol / 4;
+            std::copy_n(stored.begin(), std::min(stored.size(), preamble_raw_up.size()), preamble_raw_up.begin());
+            std::copy_n(stored.begin() + net_id_start, net_id_samp.size(), net_id_samp.begin());
+            m_state = SYNC;
+            symbol_cnt = QUARTER_DOWN;
+        }
+
         uint32_t frame_sync_impl::raw_up_index(int window) const
         {
             return m_samples_per_symbol * (m_n_up_req + window) - m_os_factor * k_hat - m_os_factor / 2;
@@ -835,6 +912,7 @@ namespace gr
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
+            m_pattern.configure(m_number_of_bins, m_sync_words);
 
             delete[] cx_in;
             delete[] cx_out;
@@ -905,6 +983,14 @@ namespace gr
             if (m_invert_iq)
                 volk_32fc_conjugate_32fc(&in_down[0], &in_down[0], m_number_of_bins);
 
+            if (m_pattern.is_active() && is_pattern_end(in))
+            {
+                m_pattern.stop();
+                m_pattern_found = true;
+                if (m_state != SYNC || symbol_cnt != QUARTER_DOWN)
+                    resume_at_pattern_end();
+            }
+
             switch (m_state)
             {
             case DETECT:
@@ -929,6 +1015,8 @@ namespace gr
                     additional_upchirps = 0;
                     m_state = SYNC;
                     symbol_cnt = 0;
+                    m_pattern.stop();
+                    m_pattern_found = false;
                     cfo_frac_sto_frac_est = false;
                     up_val = 0;
                     k_hat = peak;
@@ -956,6 +1044,9 @@ namespace gr
                         CFO_frac_correc[n] = gr_expj(-2 * M_PI * m_cfo_frac / m_number_of_bins * n);
                     }
                     cfo_frac_sto_frac_est = true;
+                    start_pattern();
+                    if (m_pattern.is_active())
+                        is_pattern_end(in); // adds the first window
                 }
                 items_to_consume = m_samples_per_symbol;
                 // apply cfo correction
@@ -1170,8 +1261,17 @@ namespace gr
                         const bool is_id_1 = m_check_sync_words[0] && abs(symbol_distance(m_sync_words[0], netid1)) <= 2;
                         const bool is_id_2 = m_check_sync_words[1] && abs(symbol_distance(m_sync_words[1], netid2)) <= 2;
                         int offset;
+                        if (m_pattern_found)
+                        { // Only the offset is open. Noise can still have the highest bin.
+                            if (!is_id_1 || !is_id_2 || abs(symbol_distance(netid1 - m_sync_words[0], netid2 - m_sync_words[1])) > 1)
+                            {
+                                find_disturbed_net_ids(&net_ids_samp_dec[0], 0, powers.back(), offset);
+                                netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
+                                netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
+                            }
+                        }
                         // noise or another signal can have the highest bin
-                        if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
+                        else if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
                             find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), powers.back(), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
@@ -1180,7 +1280,7 @@ namespace gr
                         // the noise after another frame can have the right values, too
                         else if (m_check_sync_words[0])
                             too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
-                        too_weak |= m_downchirp_power < min_power;
+                        too_weak |= !m_pattern_found && m_downchirp_power < min_power;
                         // When the gain of the receiver falls during the preamble, all these symbols are weak, but still stand out
                         // from the noise and other signals, which fall as well. Next to a strong signal with another spreading
                         // factor, the upchirps don't stand out much either.
@@ -1292,8 +1392,10 @@ namespace gr
                                 std::cout << "netid2 is " << netid2 << std::endl;
                         }
                     }
+                    m_pattern_found = false;
                     if (m_state != DETECT)
                     {
+                        m_pattern.stop();
                         // update sto_frac to its value at the payload beginning
                         m_sto_frac += sfo_hat * 4.25;
                         sfo_cum = ((m_sto_frac * m_os_factor) - my_roundf(m_sto_frac * m_os_factor)) / m_os_factor;

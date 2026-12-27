@@ -25,6 +25,34 @@ class qa_weak_frames(FrameSyncTestCase):
         data, _, _ = self._receive(samples, sf, snr=-10, center_freq=4000000000, soft_decoding=True)
         self.assertGreaterEqual(data.count(payload), 0.87 * n_frames)
 
+    def test_002_several_wrong_preamble_symbols(self):
+        """Symbols that don't look like the preamble must not be counted as network identifiers."""
+        for sf in 7, 9:
+            for disturbed, n_right in ((5, 6), 38), ((5, 6, 7), 32):
+                with self.subTest(sf=sf, disturbed=disturbed):
+                    self.assertGreaterEqual(self._receive_copies(sf, 40, 20, disturbed=[disturbed]), n_right)
+
+    def test_003_synchronisation_of_weak_frames(self):
+        """Most frames at the sensitivity limit have a symbol before the payload that is read wrong."""
+        for sf, snr, n_right in (5, -4, 187), (7, -10, 190):
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(self._receive_copies(sf, 200, snr), n_right)
+
+    def test_004_other_sync_word_with_few_chips(self):
+        """With 32 bins, other parts of a frame often look a bit like the end of a preamble."""
+        sf, n_frames = 5, 1400
+        n, rng = OS << sf, np.random.default_rng(1)
+        frame = self._frame("other sync word", sf, sync_word=[0x12])
+        samples = [np.zeros(20 * n)]
+        for _ in range(n_frames):
+            copy = frame[rng.integers(STEPS)::STEPS]
+            samples += [copy * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy))),
+                        np.zeros(10 * n + rng.integers(n))]
+        for sync_word in 0x13, 0x32, 0x34:
+            with self.subTest(sync_word=hex(sync_word)):
+                _, headers, _ = self._receive(samples, sf, snr=3, sync_word=[sync_word], center_freq=4000000000)
+                self.assertLessEqual(len(headers), 0.018 * n_frames)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)
