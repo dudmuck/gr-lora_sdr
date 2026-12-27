@@ -9,6 +9,7 @@
 #include <fstream>
 #include <volk/volk.h>
 #include <gnuradio/lora_sdr/utilities.h>
+#include "sync_pattern.h"
 #include <gnuradio/io_signature.h>
 extern "C"
 {
@@ -102,7 +103,8 @@ namespace gr
       int k_hat;                       ///< integer part of CFO+STO
       std::vector<int> preamb_up_vals; ///< value of the preamble upchirps
       int m_n_windows = 0;                ///< number of consecutive windows stored for the detection, m_n_up_req at most
-      std::vector<float> m_window_powers; ///< power in each bin of these windows, with a mean of 1 per window
+      std::vector<float> m_window_powers; ///< power of these windows in steps of half a bin, with a mean of 1 per window
+      std::vector<gr_complex> m_downchirp_half; ///< reference downchirp for the steps between the bins
       float m_min_power_sum;              ///< sum of the powers in a bin that is a peak for common_peak()
       std::vector<float> m_down_powers;   ///< normalized power in each bin of the first downchirp
       float m_down_mean;                  ///< mean power of the bins of the first downchirp
@@ -124,6 +126,18 @@ namespace gr
       int up_val;                        ///< value of a preamble upchirp once synchronized: 0, or up to 2 off with the error of the coarse STO and a drifting carrier
       int net_id_off;                    ///< offset of the network identifier
 
+      // The end of the preamble is also searched independently of m_state. When it is found after the symbols were counted
+      // wrong or the frame was rejected, the state goes back to what it should be.
+      sync_pattern m_pattern;
+      bool m_pattern_found = false; ///< the present frame has both network identifiers and downchirps
+      struct
+      {
+        uint64_t next_window; ///< position of the next window, all of them are consecutive
+        int k_hat;
+        float sto_frac, cfo_frac;
+        std::vector<gr_complex> cfo_frac_correc, upchirps; ///< CFO_frac_correc, and preamble_upchirps
+        std::vector<gr_complex> samples; ///< preamble_raw_up up to the detection, and all windows of m_pattern
+      } m_pattern_state;               ///< what is needed to continue from the end of the pattern
       bool m_should_log;   ///< indicate that the sync values should be logged
       // Long interleaving with implicit header: the parameters are needed at the start of a frame
       uint8_t m_li_cr = 0;          ///< coding rate, 0 when not used
@@ -140,7 +154,7 @@ namespace gr
 #endif
       // std::ofstream start_off_file;
       // std::ofstream netid_file;
-      int my_roundf(float number);
+      int my_roundf(float number) const;
       
       /**
           *  \brief  Estimate the value of fractional part of the CFO using RCTSL and correct the received preamble accordingly
@@ -191,10 +205,17 @@ namespace gr
           *  \param  peak
           *          The highest bin, or -1
           *  \param  power
-          *          The power in each bin
+          *          The power in steps of half a bin
           */
       int merge_split_peak(int peak, const float *power) const;
 
+      /**
+          *  \brief  Get the power of a symbol in each bin
+          *
+          *  \param  ref_chirp
+          *          The reference chirp, as in get_symbol_val()
+          */
+      std::vector<float> symbol_powers(const gr_complex *samples, gr_complex *ref_chirp);
       /**
           *  \brief  Set the size and the minimum for common_peak(). Drops the windows stored so far.
           */
@@ -202,8 +223,8 @@ namespace gr
 
       /**
           *  \brief  Store the present window in preamble_raw, preamble_raw_up and m_window_powers, which contain the last
-          *          m_n_up_req consecutive windows. Uses in_down and the FFT of the last get_symbol_val(). Returns the power in
-          *          each bin.
+          *          m_n_up_req consecutive windows. Uses in_down and the FFT of the last get_symbol_val(). Returns the power
+          *          in steps of half a bin.
           *
           *  \param  samples
           *          The samples of the window before the decimation
@@ -212,7 +233,8 @@ namespace gr
 
       /**
           *  \brief  Return the bin with a peak in the sum of the stored windows, or -1. It finds a preamble also when noise or
-          *          another signal has the highest bin in some of the windows.
+          *          another signal has the highest bin in some of the windows. The sums in the middle between two bins find
+          *          a preamble whose frequency and time offsets put it there, where a bin only gets 40% of its power.
           */
       int common_peak() const;
 
@@ -310,6 +332,33 @@ namespace gr
           */
       void count_additional_upchirp();
 
+      /**
+          *  \brief  Start the search with m_pattern, after the first estimation of the fractional offsets
+          */
+      void start_pattern();
+      /**
+          *  \brief  Add the present window to m_pattern. Returns true when it is the one after the two downchirps.
+          *
+          *  \param  samples
+          *          The samples of the window
+          */
+      bool is_pattern_end(const gr_complex *samples);
+      /**
+          *  \brief  Set the state and the buffers as if all symbols of the preamble had been recognized
+          */
+      void resume_at_pattern_end();
+      /**
+          *  \brief  Correct the part of the time offset that is left after rounding it to samples (sfo_cum), with a cubic
+          *          interpolation. Changes nothing without oversampling.
+          *
+          *  \param  symbol
+          *          The decimated symbol. Samples next to the ends of the input keep their value.
+          *  \param  samples
+          *          The input it was taken from
+          *  \param  n_samples
+          *          The number of samples in the input
+          */
+      void interpolate_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples) const;
       /**
           *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
           */

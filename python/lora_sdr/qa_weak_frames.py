@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+"""Synchronisation of frames near the sensitivity limit. In its own file, as qa_frame_sync needs most of the shared memory
+segments Linux allows for its receivers."""
+
+import numpy as np
+from gnuradio import gr_unittest
+
+from qa_frame_sync import OS, STEPS, FrameSyncTestCase
+
+
+class qa_weak_frames(FrameSyncTestCase):
+
+    def test_001_weak_frames_between_two_bins(self):
+        """With such time and frequency offsets, the two bins next to the preamble have only 40% of its power each."""
+        sf, n_frames, payload = 7, 200, b"LoRa!"
+        n, rng = OS << sf, np.random.default_rng(1)
+        frame = self._frame(payload.decode(), sf)[::STEPS]
+        samples = [np.zeros(20 * n)]
+        for _ in range(n_frames):  # windows and frames are a whole number of chips apart
+            samples += [frame * np.exp(2j * np.pi * rng.choice((-0.5, 0.5)) / n * np.arange(len(frame))),
+                        np.zeros(10 * n + rng.integers(n // OS) * OS + -len(frame) % OS)]
+        data, _, _ = self._receive(samples, sf, snr=-10, center_freq=4000000000, soft_decoding=True)
+        self.assertGreaterEqual(data.count(payload), 0.87 * n_frames)
+
+    def test_002_several_wrong_preamble_symbols(self):
+        """Symbols that don't look like the preamble must not be counted as network identifiers."""
+        for sf in 7, 9:
+            for disturbed, n_right in ((5, 6), 38), ((5, 6, 7), 32):
+                with self.subTest(sf=sf, disturbed=disturbed):
+                    self.assertGreaterEqual(self._receive_copies(sf, 40, 20, disturbed=[disturbed]), n_right)
+
+    def test_003_synchronisation_of_weak_frames(self):
+        """Most frames at the sensitivity limit have a symbol before the payload that is read wrong."""
+        for sf, snr, n_right in (5, -4, 187), (7, -10, 190):
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(self._receive_copies(sf, 200, snr), n_right)
+
+    def test_004_other_sync_word_with_few_chips(self):
+        """With 32 bins, other parts of a frame often look a bit like the end of a preamble."""
+        sf, n_frames = 5, 1400
+        n, rng = OS << sf, np.random.default_rng(1)
+        frame = self._frame("other sync word", sf, sync_word=[0x12])
+        samples = [np.zeros(20 * n)]
+        for _ in range(n_frames):
+            copy = frame[rng.integers(STEPS)::STEPS]
+            samples += [copy * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy))),
+                        np.zeros(10 * n + rng.integers(n))]
+        for sync_word in 0x13, 0x32, 0x34:
+            with self.subTest(sync_word=hex(sync_word)):
+                _, headers, _ = self._receive(samples, sf, snr=3, sync_word=[sync_word], center_freq=4000000000)
+                self.assertLessEqual(len(headers), 0.018 * n_frames)
+
+    def test_005_symbols_start_between_two_samples(self):
+        """All the power of a symbol is in one bin only when it begins at the right time."""
+        sf = 7
+        n = 1 << sf
+        chips = np.arange(n)
+        downchirp = np.exp(-2j * np.pi * (chips ** 2 / (2 * n) - chips / 2))
+        frame = self._frame("LoRa! " * 5, sf)
+        frames = [np.zeros(20 * OS * n)]
+        for offset in range(OS * STEPS):
+            frames += [frame[offset::STEPS], np.zeros(20 * OS * n)]
+        for invert_iq in False, True:
+            with self.subTest(invert_iq=invert_iq):
+                samples = np.concatenate(frames)
+                self._receive([samples.conj() if invert_iq else samples], sf, snr=50, invert_iq=invert_iq)
+                symbols = self.symbols.reshape(-1, n)
+                self.assertGreater(len(symbols), 30 * OS * STEPS)
+                power = np.abs(np.fft.fft(symbols * downchirp)) ** 2
+                share = power.max(axis=1) / power.sum(axis=1)
+                self.assertGreater(share.min(), 0.99)
+
+
+if __name__ == "__main__":
+    gr_unittest.run(qa_weak_frames)

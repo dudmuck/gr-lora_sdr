@@ -9,6 +9,15 @@
     - Verified on frames of an SX1280 (SF5 to SF8), and in both directions with an SX1262, an LR1110 and an LR2021 (SF7 to SF12)
 - Add inverted IQ, selected with `invert_iq` of _lora\_tx_, _lora\_rx_, _modulate_ and _frame\_sync_. The LR20xx needs it at 203, 406 and 812 kHz, where it mirrors the spectrum with its standard setting
     - Verified in both directions with an LR2021 from 203 to 1000 kHz, see the README
+- Soft decoding now decodes each block of 4 + CR symbols as a whole at coding rates 4/5 to 4/8, including the first block with the header. Before, every codeword was decoded on its own, from the bits of the symbols
+    - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
+    - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
+- _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%. The search takes 20% to 80% more time, and is still 14 times faster than needed at SF5 and 1 MHz
+- _frame\_sync_ finds the end of the preamble from both network identifiers and the two downchirps together, instead of deciding about every symbol on its own. It no longer loses a frame when noise or another signal changes some symbols before the payload. In simulations near the sensitivity limit, 0.5% to 3.1% of the frames aren't synchronised instead of 4.5% to 16.5%
+    - Within a few dB of the limit, slightly more frames are accepted whose sync word differs from the expected one in one symbol only: at most 2.5% instead of 1%, and 12% instead of 11% for frames with 0x12 when 0x22 is expected (SF5, -4 dB)
+    - Only with a sync word that is checked in both symbols, and whose symbols aren't within 2 of 0
+- _frame\_sync_ interpolates between the samples, as symbols seldom begin exactly at one. Before, up to 5% of the power of a symbol was lost with 4 samples per chip
+    - Together with the two changes above and the decoding of whole blocks, recordings at 125 kHz and 4/5 have 10% packet loss at a 0.9 to 1.1 dB lower level than before (SF7 and SF12, with `soft_decoding`)
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header
@@ -31,6 +40,7 @@
 - Fix 1-byte payloads with CRC: _crc\_verif_ rejected them and then corrupted the frames after them, _add\_crc_ read outside its buffer
 - Fix _crc\_verif_ holding back a frame until more input arrives when two frames reach it in one call
 - Fix _fft\_demod_ failing on reduced rate symbols (first block and low datarate optimisation) when the frequency drifts down by more than half a bin; they now tolerate 1.5 bins down and 2.5 up instead of 0.5 and 3.5
+- Fix _deinterleaver_ losing codewords when the next block is slower: it always wrote a whole block, also when there was less room for it. Messages "Not enough output space!" came from there
 - Fix _header\_decoder_ returning too many items when an implicit header frame arrives in several pieces
 - Fix _fft\_demod_ writing a full block when the output buffer has less room
 # v0.5.8

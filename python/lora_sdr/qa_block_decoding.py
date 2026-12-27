@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+"""Soft decoding of whole interleaver blocks (block_decoder), with known symbol timing."""
+
+import numpy as np
+from gnuradio import blocks, gr, gr_unittest
+
+from qa_long_interleaving import frame_info_tag, lora_sdr
+
+# SF, CR, reduced rate, SNR (dB), highest number of blocks with an error, of 1000 (300 at SF9)
+LIMITS = ((7, 1, False, -11, 80), (7, 2, False, -11.5, 60), (7, 3, False, -12.5, 90), (7, 4, False, -13, 90), (6, 1, False, -8.5, 75),
+          (5, 4, False, -8, 130), (9, 1, True, -17, 70), (9, 4, True, -18.5, 60))
+PARITY = (0b0111, 0b1110, 0b1011, 0b1101)  # data bits in the parity bits of the Hamming encoder
+
+
+def rotate_right(values, n, bits):
+    n %= bits
+    return ((values >> n) | (values << (bits - n))) & ((1 << bits) - 1)
+
+
+def encode(data, cr, bits):
+    """Data symbols (blocks x 4) -> values of all symbols (blocks x (4 + cr)), before Gray demapping in the transmitter.
+
+    Bit c of all symbols, rotated by their position, is codeword c.
+    """
+    masks = [0b1111] if cr == 1 else PARITY[:cr]
+    parity = [np.bitwise_xor.reduce(data[:, [i for i in range(4) if m >> i & 1]], axis=1) for m in masks]
+    code = np.concatenate([data, np.stack(parity, axis=1)], axis=1)
+    gray = np.stack([rotate_right(code[:, i], i, bits) for i in range(4 + cr)], axis=1)
+    values = gray.copy()
+    for shift in (1, 2, 4, 8):
+        values ^= values >> shift
+    return values
+
+
+class qa_block_decoding(gr_unittest.TestCase):
+
+    def _modulate(self, values, sf, reduced):
+        """Symbol values -> samples (symbols x 2^sf)"""
+        n = 1 << sf
+        t = np.arange(n)
+        bins = (4 * values if reduced else values).reshape(-1, 1) + 1
+        return np.exp(2j * np.pi * (t * t / (2 * n) - t / 2 + bins * t / n))
+
+    def _decode(self, samples, sf, cr, reduced, soft_decoding=True):
+        """Samples of blocks -> codewords' data after fft_demod ... hamming_dec"""
+        header = self._modulate(np.zeros(8, int), sf, True)
+        tags = [frame_info_tag(0, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=True),
+                frame_info_tag(8 << sf, is_header=False, err=0, cr=cr, pay_len=255, crc=0, symb_numb=8 + len(samples),
+                               ldro=reduced)]
+        src = blocks.vector_source_c(np.concatenate([header, samples]).ravel().astype(np.complex64).tolist(), False, 1, tags)
+        sink = blocks.vector_sink_b()
+        tb = gr.top_block()
+        tb.connect(src, lora_sdr.fft_demod(soft_decoding, True), lora_sdr.gray_mapping(soft_decoding),
+                   lora_sdr.deinterleaver(soft_decoding), lora_sdr.hamming_dec(soft_decoding), sink)
+        tb.run()
+        out = np.array(sink.data())
+        n_blocks, codewords = len(samples) // (4 + cr), sf - 2 if reduced else sf
+        self.assertEqual(len(out), sf - 2 + n_blocks * codewords)
+        return out[sf - 2:].reshape(n_blocks, codewords)
+
+    def _wrong_blocks(self, sf, cr, reduced, snr_db, n_blocks=1000, disturb=None):
+        rng = np.random.default_rng(1)
+        n, bits = 1 << sf, sf - 2 if reduced else sf
+        samples = self._modulate(encode(rng.integers(0, 1 << bits, (n_blocks, 4)), cr, bits), sf, reduced)
+        expected = self._decode(samples, sf, cr, reduced)
+        noise = rng.standard_normal((len(samples), n)) + 1j * rng.standard_normal((len(samples), n))
+        samples = samples + noise * np.sqrt(10 ** (-snr_db / 10) / 2)
+        if disturb:
+            disturb(samples.reshape(n_blocks, 4 + cr, n), rng)
+        return int(np.any(self._decode(samples, sf, cr, reduced) != expected, axis=1).sum())
+
+    def test_001_without_noise(self):
+        """All coding rates, and the same result as with hard decoding."""
+        rng = np.random.default_rng(1)
+        for sf, reduced in ((5, False), (6, False), (5, True), (7, False), (7, True), (12, False), (12, True)):
+            for cr in (1, 2, 3, 4):
+                with self.subTest(sf=sf, cr=cr, reduced=reduced):
+                    bits = sf - 2 if reduced else sf
+                    values = encode(rng.integers(0, 1 << bits, (4 if sf == 12 else 50, 4)), cr, bits)
+                    samples = self._modulate(values, sf, reduced)
+                    np.testing.assert_array_equal(self._decode(samples, sf, cr, reduced),
+                                                  self._decode(samples, sf, cr, reduced, soft_decoding=False))
+
+    def test_002_wrong_strongest_bin(self):
+        """In two symbols at CR 4/5, and in four at 4/8, another value is stronger than the true one (0 dB SNR)."""
+        rng = np.random.default_rng(2)
+        for cr, n_wrong in ((1, 2), (4, 4)):
+            with self.subTest(cr=cr):
+                values = encode(rng.integers(0, 128, (40, 4)), cr, 7)
+                samples = self._modulate(values, 7, False)
+                expected = self._decode(samples, 7, cr, False)
+                other = self._modulate((values + rng.integers(1, 128, values.shape)) % 128, 7, False)
+                for block in range(len(values)):
+                    wrong = rng.permutation(4 + cr)[:n_wrong] + block * (4 + cr)
+                    samples[wrong] += 1.1 * other[wrong]
+                samples += (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape)) * np.sqrt(0.5)
+                np.testing.assert_array_equal(self._decode(samples, 7, cr, False), expected)
+
+    def test_003_noise(self):
+        """Blocks with an error. Decoding every codeword on its own gives at least twice as many."""
+        for sf, cr, reduced, snr, limit in LIMITS:
+            with self.subTest(sf=sf, cr=cr, reduced=reduced):
+                self.assertLessEqual(self._wrong_blocks(sf, cr, reduced, snr, 1000 if sf < 9 else 300), limit)
+
+    def test_004_disturbed_symbol(self):
+        """A strong tone in one symbol of every block spreads over all bins. The others are enough at CR 4/5."""
+        def tone(samples, rng):
+            for block in samples:
+                n = block.shape[1]
+                block[rng.integers(len(block))] += 10 * np.exp(2j * np.pi * rng.random() * np.arange(n))
+        self.assertLessEqual(self._wrong_blocks(7, 1, False, -9.5, disturb=tone), 90)
+
+    def test_005_gain_change(self):
+        """The gain changes by 12 dB at the start of a symbol, up or down."""
+        def step(samples, rng):
+            for block in samples:
+                block[rng.integers(1, len(block)):] *= rng.choice((0.25, 4))
+        self.assertLessEqual(self._wrong_blocks(7, 1, False, -10.5, disturb=step), 25)
+
+
+if __name__ == "__main__":
+    gr_unittest.run(qa_block_decoding)

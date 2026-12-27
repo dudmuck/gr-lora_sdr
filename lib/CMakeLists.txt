@@ -15,6 +15,7 @@ include_directories(${Boost_INCLUDE_DIR})
 link_directories(${Boost_LIBRARY_DIRS})
 list(APPEND lora_sdr_sources
     add_crc_impl.cc
+    block_decoder.cc
     crc_verif_impl.cc
     dewhitening_impl.cc
     gray_demap_impl.cc
@@ -32,7 +33,8 @@ list(APPEND lora_sdr_sources
     data_source_impl.cc
     frame_sync_impl.cc
     deinterleaver_impl.cc
-    payload_id_inc_impl.cc )
+    payload_id_inc_impl.cc
+    sync_pattern.cc )
 
 set(lora_sdr_sources "${lora_sdr_sources}" PARENT_SCOPE)
 if(NOT lora_sdr_sources)

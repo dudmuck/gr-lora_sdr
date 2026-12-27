@@ -5,7 +5,10 @@
 #include <gnuradio/io_signature.h>
 
 #include <boost/math/special_functions/bessel.hpp>  // to compute LLR
+#include <algorithm>
+#include <cmath>
 #include <limits>
+#include <utility>
 
 #include "fft_demod_impl.h"
 extern "C" {
@@ -254,6 +257,68 @@ namespace gr {
             return LLRs;
         }
 
+        void fft_demod_impl::add_metrics(const gr_complex *samples) {
+            const uint32_t symb_idx = m_metrics_block.size();
+            float *fft_mag_sq = compute_fft_mag(samples);
+            const uint32_t N = m_samples_per_symbol;
+            const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
+
+            // Noise power, without the highest bin and its neighbours. It is limited to 40 dB below the peak, otherwise
+            // the metrics of disturbed symbols vanish next to those of clean ones.
+            const uint32_t peak = std::max_element(fft_mag_sq, fft_mag_sq + N) - fft_mag_sq;
+            double noise = 0;
+            for (uint32_t i = 2; i < N - 1; i++)
+                noise += fft_mag_sq[(peak + i) % N];
+            noise = std::max({noise / (N - 3), 1e-4 * fft_mag_sq[peak], (double)std::numeric_limits<float>::min()});
+
+            // The log-likelihood of a value, ln I0(2 A |Y| / noise power), is close to linear in |Y| at the signal
+            // levels that matter. Relative to the noise amplitude, it doesn't depend on the gain.
+            const float scale = 1 / std::sqrt(noise);
+            std::vector<float> metrics(1u << n_bits, 0);
+            for (uint32_t n = 0; n < N; n++) {
+                uint32_t s = bin_to_symbol(n);
+                s ^= s >> 1u;  // Gray demap
+                float &metric = metrics[block_decoder::rotate(s, symb_idx, n_bits)];
+                metric = std::max(metric, std::sqrt(fft_mag_sq[n]) * scale);  // 4 bins per value at reduced rate
+            }
+            delete[] fft_mag_sq;
+            m_metrics_block.push_back(std::move(metrics));
+            m_noise_block.push_back(std::sqrt(noise));
+        }
+
+        std::vector<std::vector<LLR>> fft_demod_impl::decode_block() {
+            const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
+            const size_t n_symb = m_metrics_block.size();
+
+            // Give symbols less weight that are disturbed, for example by a pulse: those with more noise than the
+            // others, unless their peak is as far above the noise as usual. Then only the gain has changed.
+            std::vector<float> peaks(n_symb);
+            for (size_t i = 0; i < n_symb; i++)
+                peaks[i] = *std::max_element(m_metrics_block[i].begin(), m_metrics_block[i].end());
+            auto median = [](std::vector<float> v) {
+                std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+                return v[v.size() / 2];
+            };
+            const float usual_noise = median(m_noise_block), usual_peak = median(peaks);
+            for (size_t i = 0; i < n_symb; i++) {
+                const float peak_ratio = peaks[i] / usual_peak;
+                const float weight = std::max(usual_noise / m_noise_block[i], peak_ratio * peak_ratio);
+                if (weight < 1)
+                    for (float &metric : m_metrics_block[i])
+                        metric *= weight;
+            }
+
+            const std::vector<uint32_t> block = m_block_decoder.decode(m_metrics_block, n_symb - 4);
+            m_metrics_block.clear();
+            m_noise_block.clear();
+
+            std::vector<std::vector<LLR>> LLRs(block.size(), std::vector<LLR>(MAX_SF, 0));
+            for (uint32_t i = 0; i < block.size(); i++)
+                for (uint32_t bit = 0; bit < n_bits; bit++)
+                    LLRs[i][m_sf - 1 - bit] = (block[i] >> ((bit + i) % n_bits)) & 1 ? 1 : -1;  // [MSB ... ... LSB]
+            return LLRs;
+        }
+
         void fft_demod_impl::header_cr_handler(pmt::pmt_t cr) {
             m_cr = pmt::to_long(cr);
         };
@@ -290,6 +355,8 @@ namespace gr {
                     }
                     output.clear();
                     LLRs_block.clear();
+                    m_metrics_block.clear();
+                    m_noise_block.clear();
                 } 
                 else
                 {
@@ -309,7 +376,9 @@ namespace gr {
                 // The deinterleaver collects long interleaving blocks, which can be hundreds of symbols long
                 block_size = m_li_block ? 1 : 4 + (is_header ? 4 : m_cr);
                 // The symbol completing a block releases the whole block: wait until it fits
-                const size_t pending = m_soft_decoding ? LLRs_block.size() : output.size();
+                // Long interleaving has another code, and CR 4/4 has none
+                const bool block_decoding = m_soft_decoding && !m_li_block && (is_header || (m_cr >= 1 && m_cr <= 4));
+                const size_t pending = block_decoding ? m_metrics_block.size() : m_soft_decoding ? LLRs_block.size() : output.size();
                 if (pending + 1 >= block_size && (uint32_t)noutput_items < block_size)
                     return 0;
 
@@ -320,7 +389,11 @@ namespace gr {
 
                 m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf
                                             : is_header ? m_header_reduced_rate : m_ldro;
-                if (m_soft_decoding) {
+                if (block_decoding) {
+                    add_metrics(in);
+                    if (m_metrics_block.size() == block_size)
+                        LLRs_block = decode_block();
+                } else if (m_soft_decoding) {
                     LLRs_block.push_back(get_LLRs(in));  // Store 'sf' LLRs
                 } else {                                 // Hard decoding
                     // shift by -1 and use reduce rate if needed

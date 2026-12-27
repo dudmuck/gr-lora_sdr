@@ -18,7 +18,7 @@ OS = 4      # samples per chip at the receiver
 STEPS = 8   # time offsets per receiver sample
 
 
-class qa_frame_sync(LoraTestCase):
+class FrameSyncTestCase(LoraTestCase):
 
     def _frame(self, payload, sf, **kwargs):
         """One frame with OS * STEPS samples per chip."""
@@ -57,7 +57,32 @@ class qa_frame_sync(LoraTestCase):
         tb.connect(src, rx, sink)
         tb.run()
         info = [pmt.to_python(tag.value) for tag in symbols.tags() if pmt.symbol_to_string(tag.key) == "frame_info"]
+        self.symbols = np.array(symbols.data(), np.complex64)
         return bytes(sink.data()), [i for i in info if i["is_header"]], np.array(log.data()).reshape(-1, 5)
+
+    def _receive_copies(self, *args, **kwargs):
+        return self._receive_copies_with_log(*args, **kwargs)[0]
+
+    def _receive_copies_with_log(self, sf, n_frames, snr, disturbed=None):
+        """Number of right frames out of n_frames at different time and carrier frequency offsets (up to 2 bins), and the
+        logged values. disturbed contains the symbols with another signal that is 6 dB stronger, for one frame after the
+        other."""
+        payload, n = b"LoRa!", OS << sf
+        frame, rng = self._frame(payload.decode(), sf), np.random.default_rng(sf)
+        frames = [np.zeros(20 * n)]
+        for i in range(n_frames):
+            samples = frame[rng.integers(STEPS)::STEPS]
+            samples = samples * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(samples)))
+            upchirp, downchirp = samples[:n].copy(), samples[10 * n:11 * n].copy()
+            for wrong in disturbed[i % len(disturbed)] if disturbed else ():
+                other = downchirp if wrong in (10, 11) else upchirp
+                samples[wrong * n:(wrong + 1) * n] += 2 * other * np.exp(2j * np.pi * rng.uniform() * np.arange(n) / OS)
+            frames += [samples, np.zeros(10 * n + rng.integers(n))]
+        data, _, log = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
+        return data.count(payload), log
+
+
+class qa_frame_sync(FrameSyncTestCase):
 
     def _check_offsets(self, invert_iq):
         """The estimate doesn't depend on the time offset. One bin at SF5 and 812.5 kHz is 28 ppm of clock offset at
@@ -326,27 +351,6 @@ class qa_frame_sync(LoraTestCase):
             with self.subTest(soft_decoding=soft_decoding):
                 data, _, _ = self._receive(samples, 7, snr=20, tags=tags, soft_decoding=soft_decoding)
                 self.assertEqual(data.count(payload), n_complete)
-
-    def _receive_copies(self, *args, **kwargs):
-        return self._receive_copies_with_log(*args, **kwargs)[0]
-
-    def _receive_copies_with_log(self, sf, n_frames, snr, disturbed=None):
-        """Number of right frames out of n_frames at different time and carrier frequency offsets (up to 2 bins), and the
-        logged values. disturbed contains the symbols with another signal that is 6 dB stronger, for one frame after the
-        other."""
-        payload, n = b"LoRa!", OS << sf
-        frame, rng = self._frame(payload.decode(), sf), np.random.default_rng(sf)
-        frames = [np.zeros(20 * n)]
-        for i in range(n_frames):
-            samples = frame[rng.integers(STEPS)::STEPS]
-            samples = samples * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(samples)))
-            upchirp, downchirp = samples[:n].copy(), samples[10 * n:11 * n].copy()
-            for wrong in disturbed[i % len(disturbed)] if disturbed else ():
-                other = downchirp if wrong in (10, 11) else upchirp
-                samples[wrong * n:(wrong + 1) * n] += 2 * other * np.exp(2j * np.pi * rng.uniform() * np.arange(n) / OS)
-            frames += [samples, np.zeros(10 * n + rng.integers(n))]
-        data, _, log = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
-        return data.count(payload), log
 
     def test_017_weak_frames(self):
         """Noise often has the highest bin in some windows of the preamble, but not the highest sum of five windows."""

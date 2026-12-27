@@ -307,7 +307,7 @@ class qa_long_interleaving(LoraTestCase):
         sf, n = 8, 256
         t = np.arange(n)
         upchirp = np.exp(2j * np.pi * (t * t / (2 * n) - t / 2))
-        values = [0, 1, 63, 32, 21, 42, 7, 60]
+        values = [0, 63, 62, 40, 23, 1, 59, 32]  # a valid block, as soft decoding needs
         for soft_decoding in (False, True):
             for offset in (-1, 0, 1):
                 with self.subTest(offset=offset, soft_decoding=soft_decoding):

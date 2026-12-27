@@ -71,6 +71,7 @@ namespace gr
 
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
+            m_pattern.configure(m_number_of_bins, m_sync_words);
 
             bin_idx = 0;
             symbol_cnt = 0;
@@ -109,7 +110,7 @@ namespace gr
             delete[] cx_in;
             kiss_fft_free(m_kiss_fft_cfg);
         }
-        int frame_sync_impl::my_roundf(float number)
+        int frame_sync_impl::my_roundf(float number) const
         {
             int ret_val = (int)(number > 0 ? int(number + 0.5) : std::ceil(number - 0.5));
             return ret_val;
@@ -428,7 +429,7 @@ namespace gr
                 return peak;
 
             for (int step : {-1, 1})
-                if (power[mod(peak + 2 * step, m_number_of_bins)] > power[peak] / 2)
+                if (power[2 * mod(peak + 2 * step, m_number_of_bins)] > power[2 * peak] / 2)
                     return mod(peak + step, m_number_of_bins);
             return peak;
         }
@@ -442,14 +443,26 @@ namespace gr
             return total / m_number_of_bins;
         }
 
+        std::vector<float> frame_sync_impl::symbol_powers(const gr_complex *samples, gr_complex *ref_chirp)
+        {
+            std::vector<float> power(m_number_of_bins);
+            get_symbol_val(samples, ref_chirp);
+            volk_32fc_magnitude_squared_32f(&power[0], reinterpret_cast<const gr_complex *>(cx_out), m_number_of_bins);
+            return power;
+        }
+
         void frame_sync_impl::init_window_powers()
         {
             m_n_windows = 0;
-            m_window_powers.assign(m_n_up_req * m_number_of_bins, 0);
+            m_window_powers.assign(m_n_up_req * 2 * m_number_of_bins, 0);
+            m_downchirp_half.resize(m_number_of_bins);
+            for (uint32_t n = 0; n < m_number_of_bins; n++)
+                m_downchirp_half[n] = m_downchirp[n] * gr_expj(-M_PI * n / m_number_of_bins);
             m_down_powers.assign(m_number_of_bins, 0);
 
             // The power of noise in a bin is exponentially distributed, so the sum of n windows with a mean power of 1
-            // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!).
+            // exceeds x with the probability exp(-x) * (1 + x + ... + x^(n-1) / (n-1)!). The sums between the bins are not
+            // independent from their neighbours, together they are like 1.5 times as many.
             double low = m_n_up_req, high = 20 * m_n_up_req + 50;
             for (int i = 0; i < 40; i++)
             {
@@ -460,7 +473,7 @@ namespace gr
                     term *= x / k;
                     sum += term;
                 }
-                (m_number_of_bins * std::exp(-x) * sum > FALSE_SUM_RATE ? low : high) = x;
+                (1.5 * m_number_of_bins * std::exp(-x) * sum > FALSE_SUM_RATE ? low : high) = x;
             }
             m_min_power_sum = high;
         }
@@ -470,7 +483,7 @@ namespace gr
             const int n_bins = m_number_of_bins;
             if (m_n_windows == m_n_up_req)
             { // drop the oldest one
-                std::copy(m_window_powers.begin() + n_bins, m_window_powers.end(), m_window_powers.begin());
+                std::copy(m_window_powers.begin() + 2 * n_bins, m_window_powers.end(), m_window_powers.begin());
                 std::copy_n(preamble_raw.begin() + n_bins, (m_n_windows - 1) * n_bins, preamble_raw.begin());
                 std::copy_n(preamble_raw_up.begin() + m_samples_per_symbol, (m_n_windows - 1) * m_samples_per_symbol, preamble_raw_up.begin());
                 m_n_windows--;
@@ -478,37 +491,45 @@ namespace gr
             memcpy(&preamble_raw[m_n_windows * n_bins], &in_down[0], n_bins * sizeof(gr_complex));
             copy_input(&preamble_raw_up[m_n_windows * m_samples_per_symbol], samples, m_samples_per_symbol);
 
-            float *power = &m_window_powers[m_n_windows * n_bins];
-            normalized_powers(power);
+            float *power = &m_window_powers[m_n_windows * 2 * n_bins];
+            std::vector<float> bins(n_bins);
+            for (int half : {0, 1})
+            {
+                if (half)
+                    get_symbol_val(&in_down[0], &m_downchirp_half[0]);
+                normalized_powers(&bins[0]);
+                for (int bin = 0; bin < n_bins; bin++)
+                    power[2 * bin + half] = bins[bin];
+            }
             m_n_windows++;
             return power;
         }
 
         int frame_sync_impl::common_peak() const
         {
-            const int n = m_n_up_req, n_bins = m_number_of_bins;
+            const int n = m_n_up_req, n_bins = m_number_of_bins, n_steps = 2 * n_bins; // of half a bin
             if (m_n_windows < n)
                 return -1;
 
             // One window with a high peak must not be enough. This is 1.5 times the share of a window at the minimum.
             const float limit = 1.5f * m_min_power_sum / n;
-            std::vector<float> sum(n_bins, 0), limited_sum(n_bins, 0);
+            std::vector<float> sum(n_steps, 0), limited_sum(n_steps, 0);
             for (int i = 0; i < n; i++)
-                for (int bin = 0; bin < n_bins; bin++)
+                for (int k = 0; k < n_steps; k++)
                 {
-                    const float power = m_window_powers[i * n_bins + bin];
-                    sum[bin] += power;
-                    limited_sum[bin] += std::min(power, limit);
+                    const float power = m_window_powers[i * n_steps + k];
+                    sum[k] += power;
+                    limited_sum[k] += std::min(power, limit);
                 }
             int peak = std::max_element(limited_sum.begin(), limited_sum.end()) - limited_sum.begin();
             if (limited_sum[peak] < m_min_power_sum)
                 return -1;
 
-            const auto powers_close_to = [&](int bin) { // in each window
+            const auto powers_close_to = [&](int k) { // in each window
                 std::vector<float> powers(n, 0);
                 for (int i = 0; i < n; i++)
-                    for (int step : {-1, 0, 1})
-                        powers[i] = std::max(powers[i], m_window_powers[i * n_bins + mod(bin + step, n_bins)]);
+                    for (int step = -2; step <= 2; step++)
+                        powers[i] = std::max(powers[i], m_window_powers[i * n_steps + mod(k + step, n_steps)]);
                 return powers;
             };
             // The limit makes the bins next to a strong peak as high as the peak, so look for one that is in two windows.
@@ -530,7 +551,11 @@ namespace gr
 
             for (float &power : limited_sum)
                 power -= n; // the noise
-            return merge_split_peak(peak, &limited_sum[0]);
+            // the higher one of the two bins next to a peak in the middle
+            int bin = peak / 2;
+            if (peak % 2 && limited_sum[mod(peak + 1, n_steps)] > limited_sum[peak - 1])
+                bin = mod(bin + 1, n_bins);
+            return merge_split_peak(bin, &limited_sum[0]);
         }
 
         int frame_sync_impl::matching_windows(int bin) const
@@ -660,6 +685,97 @@ namespace gr
                 std::rotate(preamble_raw_up.begin(), preamble_raw_up.begin() + m_samples_per_symbol, preamble_raw_up.end());
             else
                 additional_upchirps++;
+        }
+
+        void frame_sync_impl::start_pattern()
+        {
+            // Without the check of the sync word, or when an identifier looks like an upchirp, there is no pattern
+            if (!m_check_sync_words[0] || !m_check_sync_words[1] ||
+                abs(symbol_distance(0, m_sync_words[0])) <= 2 || abs(symbol_distance(0, m_sync_words[1])) <= 2)
+                return;
+
+            std::vector<std::vector<float>> powers;
+            for (int i = 0; i < up_symb_to_use; i++)
+                powers.push_back(symbol_powers(&preamble_upchirps[i * m_number_of_bins], &m_downchirp[0]));
+            m_pattern.start(powers);
+            m_pattern_state.next_window = nitems_read(0);
+            m_pattern_state.k_hat = k_hat;
+            m_pattern_state.sto_frac = m_sto_frac;
+            m_pattern_state.cfo_frac = m_cfo_frac;
+            m_pattern_state.cfo_frac_correc = CFO_frac_correc;
+            m_pattern_state.upchirps = preamble_upchirps;
+            m_pattern_state.samples.assign(preamble_raw_up.begin(), preamble_raw_up.begin() + raw_up_index(0));
+        }
+
+        bool frame_sync_impl::is_pattern_end(const gr_complex *samples)
+        {
+            const uint64_t position = nitems_read(0);
+            if (position != m_pattern_state.next_window)
+            {
+                if (position + m_samples_per_symbol != m_pattern_state.next_window) // not the last one again, after a rejection
+                    m_pattern.stop();
+                return false;
+            }
+            m_pattern_state.next_window += m_samples_per_symbol;
+
+            std::vector<gr_complex> &stored = m_pattern_state.samples;
+            if (m_pattern.n_windows() == sync_pattern::MAX_WINDOWS) // the oldest one is dropped
+                stored.erase(stored.begin(), stored.begin() + m_samples_per_symbol);
+            stored.resize(stored.size() + m_samples_per_symbol);
+            copy_input(&stored[stored.size() - m_samples_per_symbol], samples, m_samples_per_symbol);
+
+            std::vector<gr_complex> window(m_number_of_bins);
+            const int start = (int)(m_os_factor / 2) - my_roundf(m_pattern_state.sto_frac * m_os_factor);
+            for (uint32_t i = 0; i < m_number_of_bins; i++)
+                window[i] = samples[start + (int)(m_os_factor * i)];
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(&window[0], &window[0], m_number_of_bins);
+            volk_32fc_x2_multiply_32fc(&window[0], &window[0], &m_pattern_state.cfo_frac_correc[0], m_number_of_bins);
+            return m_pattern.add(symbol_powers(&window[0], &m_downchirp[0]), symbol_powers(&window[0], &m_upchirp[0]));
+        }
+
+        void frame_sync_impl::resume_at_pattern_end()
+        {
+            k_hat = m_pattern_state.k_hat;
+            m_sto_frac = m_pattern_state.sto_frac;
+            m_cfo_frac = m_pattern_state.cfo_frac;
+            CFO_frac_correc = m_pattern_state.cfo_frac_correc;
+            preamble_upchirps = m_pattern_state.upchirps;
+            cfo_frac_sto_frac_est = true;
+            up_val = 0;
+            additional_upchirps = m_pattern.first_net_id();
+            down_val = m_pattern.down_bin();
+            m_n_windows = 0;
+
+            const std::vector<gr_complex> &stored = m_pattern_state.samples;
+            const uint32_t net_id_start = raw_up_index(additional_upchirps) - m_samples_per_symbol / 4;
+            std::copy_n(stored.begin(), std::min(stored.size(), preamble_raw_up.size()), preamble_raw_up.begin());
+            std::copy_n(stored.begin() + net_id_start, net_id_samp.size(), net_id_samp.begin());
+            m_state = SYNC;
+            symbol_cnt = QUARTER_DOWN;
+        }
+
+        void frame_sync_impl::interpolate_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples) const
+        {
+            if (m_os_factor < 2) // the signal takes the whole bandwidth, four samples aren't enough
+                return;
+
+            const float position = -sfo_cum * m_os_factor; // relative to the samples in in_down
+            const int before = std::floor(position);
+            const float d = position - before; // from the second one of four samples
+            const float weights[4] = {-d * (d - 1) * (d - 2) / 6, (d + 1) * (d - 1) * (d - 2) / 2,
+                                      -(d + 1) * d * (d - 2) / 2, (d + 1) * d * (d - 1) / 6};
+            const int start = (int)(m_os_factor / 2) - my_roundf(m_sto_frac * m_os_factor) + before - 1;
+            for (uint32_t i = 0; i < m_number_of_bins; i++)
+            {
+                const int first = start + (int)(m_os_factor * i);
+                if (first < 0 || first + 4 > n_samples)
+                    continue;
+                gr_complex sum(0, 0);
+                for (int k = 0; k < 4; k++)
+                    sum += weights[k] * samples[first + k];
+                symbol[i] = m_invert_iq ? std::conj(sum) : sum;
+            }
         }
 
         uint32_t frame_sync_impl::raw_up_index(int window) const
@@ -819,6 +935,7 @@ namespace gr
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
+            m_pattern.configure(m_number_of_bins, m_sync_words);
 
             delete[] cx_in;
             delete[] cx_out;
@@ -889,6 +1006,14 @@ namespace gr
             if (m_invert_iq)
                 volk_32fc_conjugate_32fc(&in_down[0], &in_down[0], m_number_of_bins);
 
+            if (m_pattern.is_active() && is_pattern_end(in))
+            {
+                m_pattern.stop();
+                m_pattern_found = true;
+                if (m_state != SYNC || symbol_cnt != QUARTER_DOWN)
+                    resume_at_pattern_end();
+            }
+
             switch (m_state)
             {
             case DETECT:
@@ -913,6 +1038,8 @@ namespace gr
                     additional_upchirps = 0;
                     m_state = SYNC;
                     symbol_cnt = 0;
+                    m_pattern.stop();
+                    m_pattern_found = false;
                     cfo_frac_sto_frac_est = false;
                     up_val = 0;
                     k_hat = peak;
@@ -940,6 +1067,9 @@ namespace gr
                         CFO_frac_correc[n] = gr_expj(-2 * M_PI * m_cfo_frac / m_number_of_bins * n);
                     }
                     cfo_frac_sto_frac_est = true;
+                    start_pattern();
+                    if (m_pattern.is_active())
+                        is_pattern_end(in); // adds the first window
                 }
                 items_to_consume = m_samples_per_symbol;
                 // apply cfo correction
@@ -1154,8 +1284,17 @@ namespace gr
                         const bool is_id_1 = m_check_sync_words[0] && abs(symbol_distance(m_sync_words[0], netid1)) <= 2;
                         const bool is_id_2 = m_check_sync_words[1] && abs(symbol_distance(m_sync_words[1], netid2)) <= 2;
                         int offset;
+                        if (m_pattern_found)
+                        { // Only the offset is open. Noise can still have the highest bin.
+                            if (!is_id_1 || !is_id_2 || abs(symbol_distance(netid1 - m_sync_words[0], netid2 - m_sync_words[1])) > 1)
+                            {
+                                find_disturbed_net_ids(&net_ids_samp_dec[0], 0, powers.back(), offset);
+                                netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
+                                netid2 = mod(m_sync_words[1] + offset, m_number_of_bins);
+                            }
+                        }
                         // noise or another signal can have the highest bin
-                        if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
+                        else if (m_check_sync_words[0] && m_check_sync_words[1] && !(is_id_1 && is_id_2) &&
                             find_disturbed_net_ids(&net_ids_samp_dec[0], std::max(MIN_NET_ID_POWER * median, min_power), powers.back(), offset))
                         {
                             netid1 = mod(m_sync_words[0] + offset, m_number_of_bins);
@@ -1164,7 +1303,7 @@ namespace gr
                         // the noise after another frame can have the right values, too
                         else if (m_check_sync_words[0])
                             too_weak = net_id_1_power < min_power || (is_id_1 && m_check_sync_words[1] && net_id_2_power < min_power);
-                        too_weak |= m_downchirp_power < min_power;
+                        too_weak |= !m_pattern_found && m_downchirp_power < min_power;
                         // When the gain of the receiver falls during the preamble, all these symbols are weak, but still stand out
                         // from the noise and other signals, which fall as well. Next to a strong signal with another spreading
                         // factor, the upchirps don't stand out much either.
@@ -1276,8 +1415,10 @@ namespace gr
                                 std::cout << "netid2 is " << netid2 << std::endl;
                         }
                     }
+                    m_pattern_found = false;
                     if (m_state != DETECT)
                     {
+                        m_pattern.stop();
                         // update sto_frac to its value at the payload beginning
                         m_sto_frac += sfo_hat * 4.25;
                         sfo_cum = ((m_sto_frac * m_os_factor) - my_roundf(m_sto_frac * m_os_factor)) / m_os_factor;
@@ -1369,6 +1510,7 @@ namespace gr
                 {
                     // output downsampled signal (with no STO but with CFO)
                     memcpy(&out[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
+                    interpolate_symbol(&out[0], in, ninput_items[0]);
                     items_to_consume = m_samples_per_symbol;
 
                     //   update sfo evolution

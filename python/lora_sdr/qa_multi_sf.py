@@ -58,9 +58,9 @@ class qa_multi_sf(LoraTestCase):
         frames = []
         for i in range(pdus.num_messages()):
             info = pmt.to_python(pmt.car(pdus.get_message(i)))
-            payload = bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(i)))).decode(errors="replace")
+            payload = bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(i))))
             self.assertEqual(info["pay_len"], len(payload))
-            frames.append((info["sf"], info["cr"], info.get("crc_valid"), payload))
+            frames.append((info["sf"], info["cr"], info.get("crc_valid"), payload.decode(errors="replace")))
         return frames, [payloads.get_message(i) for i in range(payloads.num_messages())]
 
     def test_001_one_after_another(self):
@@ -144,9 +144,9 @@ class qa_multi_sf(LoraTestCase):
                 samples += [amplitude * self._frame(expected[-1][3], sf, samp_rate=samp_rate), np.zeros(3000)]
         for channel_filter in (False, True):
             with self.subTest(channel_filter=channel_filter):
-                # -9 dB in the channel for SF8, 3 dB from the limits with and without a filter
+                # -10 dB in the channel for SF8, 3 dB from the limits with and without a filter
                 frames, _ = self._receive_multi(np.concatenate(samples), len(expected) if channel_filter else 0,
-                                                snr=-15, samp_rate=samp_rate, sfs=sfs, soft_decoding=True,
+                                                snr=-16, samp_rate=samp_rate, sfs=sfs, soft_decoding=True,
                                                 channel_filter=channel_filter)
                 received = sorted(set(frames) & set(expected))
                 if channel_filter:

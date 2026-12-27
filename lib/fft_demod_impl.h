@@ -13,6 +13,7 @@
 #include <volk/volk.h>
 #include <gnuradio/io_signature.h>
 #include <gnuradio/lora_sdr/utilities.h>
+#include "block_decoder.h"
 #include <gnuradio/lora_sdr/fft_demod.h>
 
 namespace gr {
@@ -46,6 +47,9 @@ namespace gr {
 
       std::vector<uint16_t> output;   ///< Stores the value to be outputted once a full bloc has been received
       std::vector< std::vector<LLR> > LLRs_block; ///< Stores the LLRs to be outputted once a full bloc has been received
+      std::vector< std::vector<float> > m_metrics_block; ///< Stores the metrics of all symbol values until a full bloc has been received, see block_decoder
+      std::vector<float> m_noise_block; ///< Noise amplitude in the symbols of m_metrics_block
+      block_decoder m_block_decoder;   ///< Decodes the blocks when soft decoding
       bool is_header;                  ///< Indicate that the first block hasn't been fully received
       uint32_t block_size;            ///< The number of lora symbol in one block
       bool m_reduced_rate = false;    ///< The current symbol carries sf - 2 bits
@@ -110,6 +114,18 @@ namespace gr {
        *  \brief  Compute the Log-Likelihood Ratios of the SF nbr of bits
        */
       std::vector<LLR> get_LLRs(const gr_complex *samples);
+
+      /**
+       *  \brief  Add a symbol to m_metrics_block and m_noise_block. The metric of a value is the magnitude of its FFT
+       *  bin, relative to the noise in this symbol.
+       */
+      void add_metrics(const gr_complex *samples);
+
+      /**
+       *  \brief  Decode the block in m_metrics_block and clear it. The output has the format of get_LLRs(), but
+       *  contains the decision, +1 or -1 for every bit. The Hamming decoder doesn't change it, all code words are valid.
+       */
+      std::vector< std::vector<LLR> > decode_block();
 
      public:
       fft_demod_impl( bool soft_decoding, bool max_log_approx);
