@@ -5,8 +5,11 @@
 // #define PRINT_INFO
 
 #include <gnuradio/lora_sdr/frame_sync.h>
+#include <gnuradio/fft/fft.h>
 #include <iostream>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <volk/volk.h>
 #include <gnuradio/lora_sdr/utilities.h>
 #include "sync_pattern.h"
@@ -39,6 +42,7 @@ namespace gr
         DOWNCHIRP2,
         QUARTER_DOWN
       };
+      static constexpr int MAX_WINDOWS_PER_CALL = 16; ///< in the search for a preamble. The rest is for the next call, so that the block before gets space.
       static constexpr float MIN_COHERENCE = 0.9f; ///< of the upchirps, to use them in refine_frac_offsets()
       static constexpr int MAX_DRIFT = 25;         ///< highest carrier drift there, in 1/100 bin per symbol
       static constexpr double FALSE_SUM_RATE = 2e-4; ///< false peaks that common_peak() finds in noise, per window
@@ -84,9 +88,9 @@ namespace gr
       uint16_t m_preamb_len; ///< Number of consecutive upchirps in preamble
       uint8_t additional_upchirps; ///< indicate the number of additional upchirps found in preamble (in addition to the minimum required to trigger a detection)
 
-      kiss_fft_cfg m_kiss_fft_cfg; ///< FFT configuration for symbols processing
-      kiss_fft_cpx *cx_in;  ///<input of the FFT
-      kiss_fft_cpx *cx_out; ///<output of the FFT
+      std::map<int, std::unique_ptr<gr::fft::fft_complex_fwd>> m_ffts; ///< for each spreading factor used so far, as making one writes to a file
+      gr::fft::fft_complex_fwd *m_fft; ///< FFT of a symbol
+      std::vector<float> m_power;      ///< power in each bin of the last one
 
       int items_to_consume; ///< Number of items to consume after each iteration of the general_work function
 
@@ -103,6 +107,7 @@ namespace gr
       int k_hat;                       ///< integer part of CFO+STO
       std::vector<int> preamb_up_vals; ///< value of the preamble upchirps
       int m_n_windows = 0;                ///< number of consecutive windows stored for the detection, m_n_up_req at most
+      int m_oldest_window = 0;            ///< place of the first one in the buffers, the others follow and wrap at m_n_up_req
       std::vector<float> m_window_powers; ///< power of these windows in steps of half a bin, with a mean of 1 per window
       std::vector<gr_complex> m_downchirp_half; ///< reference downchirp for the steps between the bins
       float m_min_power_sum;              ///< sum of the powers in a bin that is a peak for common_peak()
@@ -188,6 +193,11 @@ namespace gr
           */
       void refine_frac_offsets(const gr_complex *upchirps, int n_upchirps);
       /**
+          *  \brief  Prepare m_fft for the present spreading factor
+          */
+      void init_fft();
+
+      /**
           *  \brief  Recover the lora symbol value using argmax of the dechirped symbol FFT. Returns -1 in case of an fft window containing no energy to handle noiseless simulations.
           *
           *  \param  samples
@@ -195,7 +205,7 @@ namespace gr
           *  \param  ref_chirp
           *          The reference chirp to use to dechirp the lora symbol.
           */
-      uint32_t get_symbol_val(const gr_complex *samples, gr_complex *ref_chirp);
+      uint32_t get_symbol_val(const gr_complex *samples, const gr_complex *ref_chirp);
 
       /**
           *  \brief  A window that starts in the middle of an upchirp contains the halves of two. At some fractional offsets
@@ -215,7 +225,7 @@ namespace gr
           *  \param  ref_chirp
           *          The reference chirp, as in get_symbol_val()
           */
-      std::vector<float> symbol_powers(const gr_complex *samples, gr_complex *ref_chirp);
+      std::vector<float> symbol_powers(const gr_complex *samples, const gr_complex *ref_chirp);
       /**
           *  \brief  Set the size and the minimum for common_peak(). Drops the windows stored so far.
           */
@@ -230,6 +240,12 @@ namespace gr
           *          The samples of the window before the decimation
           */
       const float *store_window(const gr_complex *samples);
+
+      /**
+          *  \brief  End the search: put the m_n_up_req windows in preamble_raw and preamble_raw_up in the order they came in,
+          *          and begin with new ones after this.
+          */
+      void take_windows();
 
       /**
           *  \brief  Return the bin with a peak in the sum of the stored windows, or -1. It finds a preamble also when noise or
@@ -280,6 +296,17 @@ namespace gr
           *          Set to the distance of both from their expected values, -1 to 1
           */
       bool find_disturbed_net_ids(const gr_complex *net_id_symbols, float min_power, float upchirp_power, int &offset);
+
+      /**
+          *  \brief  Fill in_down with the samples of a symbol, one per chip, with the present time offset m_sto_frac.
+          */
+      void downsample(const gr_complex *samples);
+
+      /**
+          *  \brief  Add a window to the search for a preamble, with its samples in in_down as well. Returns the bin of the
+          *          preamble that ends the search, or -1.
+          */
+      int detect_preamble(const gr_complex *samples);
 
       /**
           *  \brief  Number of the last windows that can belong to the same preamble as a new one. Another signal, like a
