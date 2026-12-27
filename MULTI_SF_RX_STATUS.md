@@ -10,11 +10,11 @@
 |---|---|---:|---|
 | `multi-sf-better-sync` | `76ea175` | 94/94 | Local only |
 | `better-sync` (fixed SF) | `02b4d52` | 83/83 | Local only |
-| `multi-sf-rx` | `6a0916f` | 77/77 | Equal to `fork/multi-sf-rx` |
+| `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `6a0916f`, without `7bc6bd4` and `bdf0e76` |
 | `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
 | `long-interleaving` | `6022406` | 28/28 | 2 ahead of `fork/long-interleaving` (`513e6b4`) |
 
-Remote tips were checked with `git ls-remote`. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, local only), which is based on `sf5-sf6`. **`multi-sf-rx` doesn't have the deinterleaver fix described below.**
+Remote tips were checked with `git ls-remote`. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, local only), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -54,7 +54,7 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `d030ccf` | The preamble search also looks between two FFT bins. |
 | `0535ac9` | Both sync word symbols and both downchirps are found together, instead of one symbol at a time. |
 | `0cbafcd` | Symbols are interpolated between the samples. |
-| `38907a7` | The deinterleaver no longer loses codewords when the next block is slow to read. The fix is `1aadc6d` on `sf5-sf6` and `6022406` on `long-interleaving`. |
+| `38907a7` | The deinterleaver no longer loses codewords when the next block is slow to read. The fix is `7bc6bd4` on `multi-sf-rx`, `1aadc6d` on `sf5-sf6` and `6022406` on `long-interleaving`. |
 | `ae48712` | Faster preamble search: up to 16 windows per call, with GNU Radio's FFT. Reception is unchanged. |
 | `02b4d52` | A frame is rejected again when another sync word fits clearly better than the expected one. `0535ac9` had weakened this check. |
 | `76ea175` | The last frames of a file are no longer lost, see [below](#fixed-loss-at-the-end-of-a-file). |
@@ -100,7 +100,7 @@ Overlapping packets haven't been tested live with this version. Hardware AGC and
 
 ## Fixed loss at the end of a file
 
-The fix is `76ea175` on `multi-sf-better-sync`. **`multi-sf-rx` still has this error.**
+The fix is `76ea175` on `multi-sf-better-sync` and `bdf0e76` on `multi-sf-rx`.
 
 GNU Radio stops a block that only receives messages as soon as one of the blocks that send to it has finished. At the end of a file, the receiver of one SF finishes first. Packets that the others decoded after that never reached the output, the PDU port and the printed text included. In short files, nearly every packet was lost: in simulations with all eight SFs and up to 50 ms of silence at the end, 14 of 168 arrived. Live reception wasn't affected.
 
