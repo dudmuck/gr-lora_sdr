@@ -2,7 +2,7 @@
 
 **Snapshot date** — 2026-12-27
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with the current version passed: 445 of 490 weaker packets near the limits arrived.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with the current version passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain.
 
 ## Branches and verification
 
@@ -145,7 +145,29 @@ In the evening of 2026-12-27, the same setup was used again at 125 kHz, with bot
 - **Stronger packets:** all 1,783 arrived. No samples were lost, and the load was 26% of a core.
 - **Foreign packets:** receivers with six other sync words accepted 2 of 2,940 weaker packets, and also 2 with `617920d`. That is too few to compare the versions. All four were in the SF5 run with 64 preamble symbols, but a simulation shows no effect of the preamble length: 7 of 10,000 with 12 symbols and 6 of 10,000 with 64.
 
-Three or more overlapping packets, hardware AGC and front-end overload from strong adjacent channels haven't been tested live.
+## Live test with automatic gain (`fc3cba5`)
+
+Later that evening, the LR1110 and the LR2021 sent through the splitter and the attenuator again, at 125 kHz and with 12 preamble symbols. The driver of the LimeSDR has no automatic gain. The receive program therefore changed the radio's analog gain itself. It aimed at -20 dBFS, lowered the gain at once and raised it after 50 ms of low level. A gain step reached the samples 2.5 to 5 ms after the decision.
+
+Each set of packets was sent twice, once with automatic and once with fixed gain. The stronger packets had pauses of 5 to 200 ms, so that the gain rose between them and fell during weaker packets.
+
+| Packets | Other packet stronger by | Sent | Automatic gain | Fixed gain |
+|---|---:|---:|---:|---:|
+| Single, SF5 to SF12, 0 to -17 dBm |  | 231 | 231 | 231 |
+| SF5 under SF8 | 6.0 dB | 60 | 53 | 59 |
+| SF6 under SF10 | 9.1 dB | 60 | 60 | 60 |
+| SF7 under SF9 | 11.8 dB | 60 | 58 | 49 |
+| SF9 under SF7 | 15.9 dB | 50 | 50 | 49 |
+| SF10 under SF8 | 17.4 dB | 30 | 30 | 30 |
+| All weaker packets |  | 260 | 251 | 247 |
+
+- **Gain:** it changed 1,004 times with single packets and 2,041 times with overlaps, between 35 and 60 dB. Strong packets overloaded the receiver at first: 309 and 787 blocks of 1 ms had clipping.
+- **Stronger packets:** all 752 arrived in both runs. No samples were lost, and no incorrect payload passed the CRC.
+- **Automatic against fixed gain:** the time between the two chips' packets was random, so the two runs can't be compared packet by packet. The same gain control applied in software to the recording with fixed gain gave 243 to 244 instead of 247 weaker packets, and all stronger ones. That is the cost of the gain changes. The larger differences in the table, in both directions, are therefore most likely chance.
+- **Lost packets:** in 20 of the 22 cases, the stronger packet covered the whole preamble of the weaker one.
+- **Limits of this test:** the radio was tuned 250 kHz away from the signal. A gain step also shifts the DC offset, and that would fall into the channel if the radio were tuned to it. A radio with its own automatic gain can react faster or slower.
+
+Three or more overlapping packets, a radio's own automatic gain, gain changes with the radio tuned to the channel and overload from strong adjacent channels haven't been tested live.
 
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
@@ -280,7 +302,7 @@ These unfiltered runs used different signals and counts from the full receiver r
 
 The competing-peak rule improved rejection of neighboring sync words at a small cost in reception. [Test 020](python/lora_sdr/qa_frame_sync.py) now requires at least 36/40 instead of 38/40. The review measured 37/40 at SF7 and 40/40 at SF9. Test 028 checks that a disturbed identifier still allows the intended word while rejecting a competing one.
 
-The overlap experiments combine recorded LR1110 and LR2021 IQ in software. Gain steps and ramps are simulated. The LimeSDR recordings used fixed gain. Physical automatic gain control (AGC) remains untested.
+The overlap experiments combine recorded LR1110 and LR2021 IQ in software. Gain steps and ramps are simulated. The LimeSDR recordings used fixed gain. For real gain changes, see the [live test with automatic gain](#live-test-with-automatic-gain-fc3cba5).
 
 | Eight-symbol preamble benchmark | Disturbed-ID recovery off | `c5c9f7c` | `ee0d924` |
 |---|---:|---:|---:|
@@ -355,9 +377,9 @@ An offline experiment at `546430a` retried one runner-up Hamming codeword at a t
 
 Keep this experimental. Check exact transmitted bytes independently of the CRC, quantify false corrections on held-out corrupt packets, preserve original CRC status and flag any corrections. Leave packets without CRC and packets already passing CRC unchanged.
 
-### 4. Validate on physical AGC hardware
+### 4. Extend the test with automatic gain
 
-Compare fixed gain and AGC on the same input levels, with and without overlaps. Prioritize SF5 under SF8 at +6 dB and SF6 under SF10 at +8 dB. Record gain timing, clipping, settling behavior and exact payloads. The software gain profiles do not model those hardware effects.
+A gain control in the receive program, acting on the LimeSDR's analog gain, has been tested at 125 kHz (see [above](#live-test-with-automatic-gain-fc3cba5)). Still open are a radio with its own automatic gain, a radio tuned exactly to the channel, where the DC offset of a gain step falls into the signal, and 500 kHz and 1 MHz. Compare with fixed gain by applying the gain control to the same recording, because two live runs differ by chance.
 
 ## Evidence to retain
 
@@ -371,6 +393,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
 | `multisf_overlap_2ac8490/` | Short repeat of the live test with overlaps. Results in `README.txt` and `result_B.json` |
+| `multisf_agc/` | Live test with automatic gain: plans, logs with every gain change, recordings and scripts. Results in `README.txt` |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
 | `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the first fix |
 | `multi_sf_report/phase_check/` | The check with the phase: the nine live cases, recorded decisions, comparison of rules and results. Start with `README.txt` |
