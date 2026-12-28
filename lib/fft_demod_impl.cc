@@ -8,12 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 #include "fft_demod_impl.h"
-extern "C" {
-#include "kiss_fft.h"
-}
 
 namespace gr {
     namespace lora_sdr {
@@ -76,48 +74,32 @@ namespace gr {
 
         // FFT demodulation preparations
         m_fft.resize(m_samples_per_symbol);
+        m_fft_mag_sq.resize(m_samples_per_symbol);
         m_dechirped.resize(m_samples_per_symbol);
+        m_fft_plan.reset(kiss_fft_alloc(m_samples_per_symbol, 0, nullptr, nullptr));
     }
 
 
-        float *fft_demod_impl::compute_fft_mag(const gr_complex *samples) {
-            float rec_en = 0;
-            kiss_fft_cfg cfg = kiss_fft_alloc(m_samples_per_symbol, 0, 0, 0);
-            kiss_fft_cpx *cx_in = new kiss_fft_cpx[m_samples_per_symbol];
-            kiss_fft_cpx *cx_out = new kiss_fft_cpx[m_samples_per_symbol];
-
+        void fft_demod_impl::compute_fft_mag(const gr_complex *samples) {
             // Multiply with ideal downchirp
             volk_32fc_x2_multiply_32fc(&m_dechirped[0], samples, &m_downchirp[0], m_samples_per_symbol);
-            for (uint32_t i = 0; i < m_samples_per_symbol; i++) {
-                cx_in[i].r = m_dechirped[i].real();
-                cx_in[i].i = m_dechirped[i].imag();
-            }
             // do the FFT
-            kiss_fft(cfg, cx_in, cx_out);
-
+            static_assert(sizeof(kiss_fft_cpx) == sizeof(gr_complex), "kiss_fft has to use float");
+            kiss_fft(m_fft_plan.get(), reinterpret_cast<const kiss_fft_cpx *>(&m_dechirped[0]), reinterpret_cast<kiss_fft_cpx *>(&m_fft[0]));
             // Get magnitude squared
-            float *m_fft_mag_sq = new float[m_samples_per_symbol];  // /!\ dynamic memory allocation
-            for (uint32_t i = 0u; i < m_samples_per_symbol; i++) {
-                m_fft_mag_sq[i] = cx_out[i].r * cx_out[i].r + cx_out[i].i * cx_out[i].i;
-                rec_en += m_fft_mag_sq[i];
-            }
-
-            free(cfg);
-            delete[] cx_in;
-            delete[] cx_out;
-
-            return m_fft_mag_sq;  // /!\ delete[] , release memory after !
+            volk_32fc_magnitude_squared_32f(&m_fft_mag_sq[0], &m_fft[0], m_samples_per_symbol);
         }
 
         // Use in Hard-decoding
         uint16_t fft_demod_impl::get_symbol_val(const gr_complex *samples) {
-            float *m_fft_mag_sq = compute_fft_mag(samples);
+            compute_fft_mag(samples);
 
             // Return argmax
-            uint16_t idx = std::max_element(m_fft_mag_sq, m_fft_mag_sq + m_samples_per_symbol) - m_fft_mag_sq;
+            uint16_t idx = std::max_element(m_fft_mag_sq.begin(), m_fft_mag_sq.end()) - m_fft_mag_sq.begin();
             // std::cout << " hard-dec idx " << idx /*<< " m_fft_mag_sq " << m_fft_mag_sq[0] */<< std::endl;
 
 #ifdef GRLORA_MEASUREMENTS
+            const float rec_en = std::accumulate(m_fft_mag_sq.begin(), m_fft_mag_sq.end(), 0.0f);
             energy_file << std::fixed << std::setprecision(10) << m_fft_mag_sq[idx] << "," << m_fft_mag_sq[mod(idx - 1, m_samples_per_symbol)] << "," << m_fft_mag_sq[mod(idx + 1, m_samples_per_symbol)] << "," << rec_en << "," << std::endl;
 #endif
             // std::cout<<"SNR est = "<<m_fft_mag_sq[idx]<<","<<rec_en<<","<<10*log10(m_fft_mag_sq[idx]/(rec_en-m_fft_mag_sq[idx]))<<std::endl;
@@ -126,14 +108,13 @@ namespace gr {
             idx_file << idx << ", ";
 #endif
             //  std::cout<<idx<<", ";
-            delete[] m_fft_mag_sq;
 
             return idx;
         }
 
         // Use in Soft-decoding
         std::vector<LLR> fft_demod_impl::get_LLRs(const gr_complex *samples) {
-            float *m_fft_mag_sq = compute_fft_mag(samples); // from dynamic memory alloc
+            compute_fft_mag(samples);
 
             // Compute LLRs of the SF bits
             std::vector<double> LLs(m_samples_per_symbol);   // 2**sf  Log-Likelihood
@@ -145,7 +126,7 @@ namespace gr {
 
             // compute SNR estimate at each received symbol as SNR remains constant during 1 simulation run
             // Estimate signal power
-            int symbol_idx = std::max_element(m_fft_mag_sq, m_fft_mag_sq + m_samples_per_symbol) - m_fft_mag_sq;
+            int symbol_idx = std::max_element(m_fft_mag_sq.begin(), m_fft_mag_sq.end()) - m_fft_mag_sq.begin();
 
             // Estimate noise power
             double signal_energy = 0;
@@ -253,23 +234,22 @@ namespace gr {
             LLR_file.close();
 #endif
 
-            delete[] m_fft_mag_sq; // release memory
             return LLRs;
         }
 
         void fft_demod_impl::add_metrics(const gr_complex *samples) {
             const uint32_t symb_idx = m_metrics_block.size();
-            float *fft_mag_sq = compute_fft_mag(samples);
+            compute_fft_mag(samples);
             const uint32_t N = m_samples_per_symbol;
             const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
 
             // Noise power, without the highest bin and its neighbours. It is limited to 40 dB below the peak, otherwise
             // the metrics of disturbed symbols vanish next to those of clean ones.
-            const uint32_t peak = std::max_element(fft_mag_sq, fft_mag_sq + N) - fft_mag_sq;
+            const uint32_t peak = std::max_element(m_fft_mag_sq.begin(), m_fft_mag_sq.end()) - m_fft_mag_sq.begin();
             double noise = 0;
             for (uint32_t i = 2; i < N - 1; i++)
-                noise += fft_mag_sq[(peak + i) % N];
-            noise = std::max({noise / (N - 3), 1e-4 * fft_mag_sq[peak], (double)std::numeric_limits<float>::min()});
+                noise += m_fft_mag_sq[(peak + i) % N];
+            noise = std::max({noise / (N - 3), 1e-4 * m_fft_mag_sq[peak], (double)std::numeric_limits<float>::min()});
 
             // The log-likelihood of a value, ln I0(2 A |Y| / noise power), is close to linear in |Y| at the signal
             // levels that matter. Relative to the noise amplitude, it doesn't depend on the gain.
@@ -279,9 +259,8 @@ namespace gr {
                 uint32_t s = bin_to_symbol(n);
                 s ^= s >> 1u;  // Gray demap
                 float &metric = metrics[block_decoder::rotate(s, symb_idx, n_bits)];
-                metric = std::max(metric, std::sqrt(fft_mag_sq[n]) * scale);  // 4 bins per value at reduced rate
+                metric = std::max(metric, std::sqrt(m_fft_mag_sq[n]) * scale);  // 4 bins per value at reduced rate
             }
-            delete[] fft_mag_sq;
             m_metrics_block.push_back(std::move(metrics));
             m_noise_block.push_back(std::sqrt(noise));
         }

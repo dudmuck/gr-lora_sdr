@@ -8,12 +8,15 @@
 //#define GRLORA_LLR_MEASUREMENTS_SAVE
 
 #include <gnuradio/lora_sdr/fft_demod.h>
+#include <cstdlib>
 #include <iostream>
 #include <fstream>
+#include <memory>
 #include <volk/volk.h>
 #include <gnuradio/io_signature.h>
 #include <gnuradio/lora_sdr/utilities.h>
 #include "block_decoder.h"
+#include "kiss_fft.h"
 #include <gnuradio/lora_sdr/fft_demod.h>
 
 namespace gr {
@@ -44,6 +47,8 @@ namespace gr {
       std::vector<gr_complex> m_downchirp; ///< Reference downchirp
       std::vector<gr_complex> m_dechirped; ///< Dechirped symbol
       std::vector<gr_complex> m_fft;       ///< Result of the FFT
+      std::vector<float> m_fft_mag_sq;     ///< Magnitude squared of m_fft
+      std::unique_ptr<kiss_fft_state, decltype(&std::free)> m_fft_plan{nullptr, &std::free}; ///< for m_samples_per_symbol
 
       std::vector<uint16_t> output;   ///< Stores the value to be outputted once a full bloc has been received
       std::vector< std::vector<LLR> > LLRs_block; ///< Stores the LLRs to be outputted once a full bloc has been received
@@ -106,9 +111,9 @@ namespace gr {
       void header_cr_handler(pmt::pmt_t cr);
 
       /**
-       *  \brief  Compute the FFT and fill the class attributes
+       *  \brief  Compute the FFT of a dechirped symbol and fill m_dechirped, m_fft and m_fft_mag_sq
        */
-      float* compute_fft_mag(const gr_complex *samples);
+      void compute_fft_mag(const gr_complex *samples);
 
       /**
        *  \brief  Compute the Log-Likelihood Ratios of the SF nbr of bits
