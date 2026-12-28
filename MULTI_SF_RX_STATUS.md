@@ -165,9 +165,25 @@ Each set of packets was sent twice, once with automatic and once with fixed gain
 - **Stronger packets:** all 752 arrived in both runs. No samples were lost, and no incorrect payload passed the CRC.
 - **Automatic against fixed gain:** the time between the two chips' packets was random, so the two runs can't be compared packet by packet. The same gain control applied in software to the recording with fixed gain gave 243 to 244 instead of 247 weaker packets, and all stronger ones. That is the cost of the gain changes. The larger differences in the table, in both directions, are therefore most likely chance.
 - **Lost packets:** in 20 of the 22 cases, the stronger packet covered the whole preamble of the weaker one.
-- **Limits of this test:** the radio was tuned 250 kHz away from the signal. A gain step also shifts the DC offset, and that would fall into the channel if the radio were tuned to it. A radio with its own automatic gain can react faster or slower.
+- **Limits of this test:** the radio was tuned 250 kHz away from the signal. A radio with its own automatic gain can react faster or slower.
 
-Three or more overlapping packets, a radio's own automatic gain, gain changes with the radio tuned to the channel and overload from strong adjacent channels haven't been tested live.
+### With the radio tuned to the channel
+
+The same packets were sent again with the LimeSDR tuned exactly to 915 MHz. Each gain step makes its DC offset jump to about -30 dBFS, and it takes about 30 ms to die away. On the channel, this jump lies in the middle of the signal.
+
+| Packets | Sent | 250 kHz away, automatic | 250 kHz away, fixed | On the channel, automatic | On the channel, fixed |
+|---|---:|---:|---:|---:|---:|
+| Single | 231 | 231 | 231 | 229 | 231 |
+| Weaker, during overlaps | 260 | 251 | 247 | 239 | 250 |
+| Stronger | 752 | 752 | 752 | 752 | 752 |
+
+- **Fixed gain:** tuning to the channel does no harm.
+- **Automatic gain:** a first-order high-pass filter at 200 Hz, applied to the recordings afterwards, brings back 6 of the 21 lost weaker packets (245 instead of 239). With fixed gain it costs one (249 instead of 250). At 1 kHz and above, the filter damages the signal: 235 and 242 packets. The gain steps alone, applied in software to the recording with fixed gain, leave 245 to 249 of 250. The rest of the difference is probably chance.
+- **Single packets:** both lost ones were SF5 at full power, where the gain has to fall furthest.
+
+**Advice:** with automatic gain, tune the radio away from the channel, for example by 250 kHz, and shift the signal in software. If that isn't possible, filter out the DC offset at about 200 Hz. The receiver has no such filter.
+
+Three or more overlapping packets, a radio's own automatic gain and overload from strong adjacent channels haven't been tested live.
 
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
@@ -379,7 +395,7 @@ Keep this experimental. Check exact transmitted bytes independently of the CRC, 
 
 ### 4. Extend the test with automatic gain
 
-A gain control in the receive program, acting on the LimeSDR's analog gain, has been tested at 125 kHz (see [above](#live-test-with-automatic-gain-fc3cba5)). Still open are a radio with its own automatic gain, a radio tuned exactly to the channel, where the DC offset of a gain step falls into the signal, and 500 kHz and 1 MHz. Compare with fixed gain by applying the gain control to the same recording, because two live runs differ by chance.
+A gain control in the receive program, acting on the LimeSDR's analog gain, has been tested at 125 kHz (see [above](#live-test-with-automatic-gain-fc3cba5)). Still open are a radio with its own automatic gain, and 500 kHz and 1 MHz. Compare with fixed gain by applying the gain control to the same recording, because two live runs differ by chance.
 
 ## Evidence to retain
 
@@ -393,7 +409,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
 | `multisf_overlap_2ac8490/` | Short repeat of the live test with overlaps. Results in `README.txt` and `result_B.json` |
-| `multisf_agc/` | Live test with automatic gain: plans, logs with every gain change, recordings and scripts. Results in `README.txt` |
+| `multisf_agc/`, `multisf_agc_center/` | Live tests with automatic gain, 250 kHz away from the channel and tuned to it: plans, logs with every gain change, recordings and scripts. Results in `README.txt` |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
 | `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the first fix |
 | `multi_sf_report/phase_check/` | The check with the phase: the nine live cases, recorded decisions, comparison of rules and results. Start with `README.txt` |
