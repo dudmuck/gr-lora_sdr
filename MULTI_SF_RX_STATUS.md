@@ -2,7 +2,7 @@
 
 **Snapshot date** — 2026-12-28
 
-**Resume here.** The long-interleaving stall and the deinterleaver's loss of codewords are fixed on all three branches. The last frames of a file are no longer lost. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding. Upstream `master` (`9b51855`) is merged since `8842490`, and reception is unchanged. Since `c722b58`, the result no longer depends on how full the input buffer is.
+**Resume here.** The long-interleaving stall and the deinterleaver's loss of codewords are fixed on all three branches. The last frames of a file are no longer lost. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding. Upstream `master` (`9b51855`) is merged since `8842490`, and reception is unchanged. Since `c722b58`, the result no longer depends on how full the input buffer is. Since `0f2a1e3`, a [very short packet](#fixed-stop-after-a-very-short-packet-0f2a1e3) no longer stops the receiver.
 
 Newer work is on the branch `multi-sf-better-sync`. Its version of this document has the live tests and an explanation for the incorrect payloads that passed CRC.
 
@@ -10,11 +10,11 @@ Newer work is on the branch `multi-sf-better-sync`. Its version of this document
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-rx` | `c722b58` | 85/85 | `fork/multi-sf-rx` is the same |
-| `sf5-sf6` | `f82f4bc` | 74/74 | `fork/sf5-sf6` is the same |
-| `long-interleaving` | `c10db2c` | 32/32 | `fork/long-interleaving` is the same |
+| `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
+| `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
+| `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 13:35. `fork/master` is the same as upstream's `master` (`9b51855`). The fork has the stall fix and the deinterleaver fix on all three branches. `long-interleaving` has the four latest commits of `master` since `ff87f86`. It isn't affected by the [read in front of the input](#fixed-read-in-front-of-the-input-c722b58). The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 14:30. `multi-sf-rx` was pushed together with this document. `fork/master` is the same as upstream's `master` (`9b51855`). The fork has the stall fix and the deinterleaver fix on all three branches. `long-interleaving` has the four latest commits of `master` since `ff87f86`. It isn't affected by the [read in front of the input](#fixed-read-in-front-of-the-input-c722b58). The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch.
 
@@ -71,13 +71,24 @@ The fix is `c722b58` on `multi-sf-rx`, `f82f4bc` on `sf5-sf6` and `9240820` on `
 - **Simulation script:** [tx_rx_simulation.py](apps/simulation/flowgraph/tx_rx_simulation.py) stopped with an error before and works now. It misses the last frame of each run.
 - **Tests:** upstream's `qa_crc_verif.py` adds 3 tests. It mostly repeats [qa_crc.py](python/lora_sdr/qa_crc.py).
 
+## Fixed stop after a very short packet (`0f2a1e3`)
+
+One packet with an explicit header, no CRC and 1 byte at SF10 or SF11, or 1 to 2 bytes at SF12, stopped the receiver for its spreading factor until a restart. Such a payload doesn't fill the first interleaver block. [header_decoder](lib/header_decoder_impl.cc) gave out the rest of the block, which is only padding, as payload. `dewhitening` neither uses nor consumes it, so it never got any further.
+
+- **Fix:** `header_decoder` gives out only the payload and its CRC. It is `64710f9` on `sf5-sf6`, merged as `0f2a1e3` into this branch and as `a39ffb1` into `multi-sf-better-sync`. `long-interleaving` has it as `6ce38dd`.
+- **Multi-SF receiver before the fix:** only the spreading factor of the short packet stopped at first. In a mix of 48 packets, 16 of them very short, 23 arrived. When many more SF10 packets followed, the buffers of the stopped receiver filled up. After 320 s of dense traffic, the whole block took no more input and no spreading factor received anything.
+- **With the fix:** all 48 packets arrive, and the block receives everything in 2,250 s of the same traffic.
+- **Receiver for one SF:** 1,920 of 1,920 packets with mixed lengths arrive, compared with 1,496 before. In 33 replays of 29 live recordings at SF7 to SF12, all 30,302 frames are identical.
+- **Implicit header:** very short packets also stopped upstream `master` and `long-interleaving`, because `frame_sync` expected about 1.8 billion more symbols. This branch and `sf5-sf6` never had that error. It is fixed in `6ce38dd` too. Upstream `master` still has these errors. A pull request should wait for [#174](https://github.com/tapparelj/gr-lora_sdr/pull/174), because the new test fails now and then without it.
+- **Test:** [qa_short_frames.py](python/lora_sdr/qa_short_frames.py). Its third test covers this error.
+
 ## Hang at SF5 and SF6 on other branches (`c10db2c`)
 
 This branch and `sf5-sf6` aren't affected. Upstream `master` and `long-interleaving` stopped working at the first frame with an explicit header at SF5 or SF6. The first block has only 3 or 4 codewords there, but the header needs 5. `header_decoder` then published an invalid header again and again without consuming anything. It fully loaded a CPU core and used 150 to 350 MB more memory per second.
 
 - **Fix:** such a block is reported once as an invalid header and dropped. It is `c10db2c` on `long-interleaving` and `8ac3840` on `fix-sf56-explicit-header`, which is based on `master`. Upstream pull request [#173](https://github.com/tapparelj/gr-lora_sdr/pull/173) was open on 2026-12-28. The fix doesn't add support for explicit headers at SF5 and SF6, which is on `sf5-sf6`.
 - **Checks:** 28 recordings finish at SF5 and SF6 on both branches, with at most 55 MB. At SF7 to SF12, all 29,588 frames on `long-interleaving` are identical. Test: `qa_header_decoder.py`.
-- **Replays with `master`:** without the fix, use a memory limit at SF5 and SF6. With soft decoding, `master` also gives different results from run to run, for example 592 to 855 valid packets from the same recording. `long-interleaving` doesn't. The cause is unknown.
+- **Replays with `master`:** without the fix, use a memory limit at SF5 and SF6. With soft decoding, `master` also gives different results from run to run, for example 592 to 855 valid packets from the same recording. `crc_verif` gets the length wrong there when several frames reach it in one call. The branches in the [table](#branches-and-verification) have the fix (`b3478d9`). Upstream pull request [#174](https://github.com/tapparelj/gr-lora_sdr/pull/174) with it was open on 2026-12-28.
 
 ## Fixed loss at the end of a file
 
@@ -232,6 +243,8 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/README.txt`, `multi_sf_report/397c39b/` | Report rebuild instructions, raw results and replay jobs. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
 | `multi_sf_report/merge_master/` | Comparison before and after the merges, scripts and results. See `README.txt` in `multi-sf-rx/`, `sf5-sf6/`, `better-sync/` and `long-interleaving/` |
+| `multi_sf_report/short_frames/` | Search for the stop after a very short packet, comparisons before and after the fix, and the merges into the other branches (`merges/`). Start with `README.txt` |
+| `multi_sf_report/master_varies/` | Search for the reason why `master` gives different results from run to run. Start with `README.txt` |
 | `multi_sf_report/sf56_explicit_hang/` | `c10db2c`: search for the hang at SF5 and SF6, comparisons before and after the fix. Start with `README.txt` |
 | `multi_sf_report/varying_packets/` | `c722b58`: search for the packets that varied from run to run, comparisons before and after the fix. Start with `README.txt` |
 | `multisf_live_a944ab9/` | The three LR2021 recordings, the sender's logs and the packets received on `6a0916f` |
