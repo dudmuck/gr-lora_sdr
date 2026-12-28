@@ -9,14 +9,14 @@
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
 | `multi-sf-better-sync` | `9240820` | 102/102 | `fork/multi-sf-better-sync` is the same |
-| `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All its commits are in `fork/multi-sf-better-sync` |
+| `better-sync` (fixed SF) | `0d9186b` | 91/91 | No branch on the fork. `fork/multi-sf-better-sync` has all its changes |
 | `multi-sf-rx` | `c722b58` | 85/85 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `f82f4bc` | 74/74 | `fork/sf5-sf6` is the same |
-| `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
+| `long-interleaving` | `c10db2c` | 32/32 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:45. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into `multi-sf-better-sync`, `sf5-sf6` and `multi-sf-rx`, see [below](#merge-of-upstream-master-94fc086). `better-sync` and `long-interleaving` don't have them yet. `better-sync` and `soft-block-decoder` also still have the [read in front of the input](#fixed-read-in-front-of-the-input-9240820).
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 13:35. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
-`better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
+`better-sync` was built on `soft-block-decoder` (now `c6853ab`, 79/79 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -244,7 +244,7 @@ Compare loads only between runs that alternate between the versions. The same ve
 Upstream `master` had four new commits: the fix for 1-byte payloads with CRC (#168), which this branch already had, faster soft decoding in `fft_demod` (#165), a fix of the simulation script (#164), and conda packages for 64-bit Linux only (#170).
 
 - **Conflict in [fft_demod](lib/fft_demod_impl.cc):** the merge has upstream's faster loop, but with `bin_to_symbol()` of this branch. Upstream's formula there would lose the tolerance to a frequency that drifts down. `sf5-sf6` has the same solution (`7efd412`), and `multi-sf-rx` got it by merging `sf5-sf6` (`8842490`). Reception is unchanged on both.
-- **Remaining branches:** merge `sf5-sf6` into `better-sync` and `soft-block-decoder`. Then only the test list in `python/lora_sdr/CMakeLists.txt` conflicts. `long-interleaving` needs `master` itself, with the same conflict in `fft_demod`.
+- **Other branches:** `sf5-sf6` is merged into `better-sync` (`0d9186b`) and `soft-block-decoder` (`c6853ab`), which also brings the [fixed read in front of the input](#fixed-read-in-front-of-the-input-9240820). Only the test list in `python/lora_sdr/CMakeLists.txt` conflicted. `long-interleaving` got `master` itself (`ff87f86`), with the same conflict in `fft_demod`. All valid packets from the recordings are identical on the three branches, on `long-interleaving` checked at SF7 to SF12. `multi-sf-better-sync` needs nothing from these merges.
 - **What gets faster:** only soft decoding of 4/4 and long interleaving. The receiver for one SF needs 12 to 18% less CPU time at SF7 and 19 to 24% less at SF10. The coding rates 4/5 to 4/8 are decoded as whole blocks, which the merge doesn't change.
 - **Reception, recordings:** in 33 replays of 29 live recordings, 36,746 of 36,747 frames are identical. The other one is a damaged frame of another network with a wrong CRC. Two such frames also vary by a few bytes from run to run without the merge. The cause is fixed since `9240820`, see [below](#fixed-read-in-front-of-the-input-9240820).
 - **Reception, 4/4 and long interleaving:** with the same noise near the sensitivity limit, both versions received the same 10,204 frames (SF7 and SF10, 56 combinations of coding rate and level).
@@ -253,7 +253,7 @@ Upstream `master` had four new commits: the fix for 1-byte payloads with CRC (#1
 
 ## Fixed read in front of the input (`9240820`)
 
-The fix is `9240820` on `multi-sf-better-sync`, `c722b58` on `multi-sf-rx` and `f82f4bc` on `sf5-sf6`. Upstream `master` and `long-interleaving` don't have this error.
+The fix is `9240820` on `multi-sf-better-sync`, `c722b58` on `multi-sf-rx` and `f82f4bc` on `sf5-sf6`. `better-sync` and `soft-block-decoder` got it by merging `sf5-sf6`. Upstream `master` and `long-interleaving` don't have this error.
 
 `refine_frac_offsets()` in [frame_sync](lib/frame_sync_impl.cc) could leave a time offset of more than half a chip. From 0.875 chips on, the first sample of each symbol was read in front of the input. When the input buffer is completely full, the block before has already overwritten that place, so the result depended on the timing of the blocks.
 
@@ -263,6 +263,14 @@ The fix is `9240820` on `multi-sf-better-sync`, `c722b58` on `multi-sf-rx` and `
 - **Reception, recordings:** in 33 replays of 29 live recordings, all valid packets of the own network are identical. One packet of another network with a valid CRC is no longer accepted.
 - **Reception, simulation:** 14,130 of 17,950 packets, compared with 14,131 before (SF5, SF7, SF9 and SF12 at 51 levels, partly with carrier offsets of 22 to 31 kHz).
 - **Test:** 029 in [qa_frame_sync.py](python/lora_sdr/qa_frame_sync.py) compares the symbols with a huge and a small input buffer. It fails without the fix.
+
+## Hang at SF5 and SF6 on other branches (`c10db2c`)
+
+This branch and `sf5-sf6` aren't affected. Upstream `master` and `long-interleaving` stopped working at the first frame with an explicit header at SF5 or SF6. The first block has only 3 or 4 codewords there, but the header needs 5. `header_decoder` then published an invalid header again and again without consuming anything. It fully loaded a CPU core and used 150 to 350 MB more memory per second.
+
+- **Fix:** such a block is reported once as an invalid header and dropped. It is `c10db2c` on `long-interleaving` and `8ac3840` on `fix-sf56-explicit-header`, which is based on `master`. Upstream pull request [#173](https://github.com/tapparelj/gr-lora_sdr/pull/173) was open on 2026-12-28. The fix doesn't add support for explicit headers at SF5 and SF6, which is on `sf5-sf6`.
+- **Checks:** 28 recordings finish at SF5 and SF6 on both branches, with at most 55 MB. At SF7 to SF12, all 29,588 frames on `long-interleaving` are identical. Test: `qa_header_decoder.py`.
+- **Replays with `master`:** without the fix, use a memory limit at SF5 and SF6. With soft decoding, `master` also gives different results from run to run, for example 592 to 855 valid packets from the same recording. `long-interleaving` doesn't. The cause is unknown.
 
 ## CPU load at the pace of a radio
 
@@ -445,7 +453,8 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/search_limit/` | The limit of the pattern search: recorded searches, comparison of rules, long preambles and loads |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
-| `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt`. The folders `sf5-sf6/` and `multi-sf-rx/` have the same for these branches |
+| `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt`. The folders `sf5-sf6/`, `multi-sf-rx/`, `better-sync/` and `long-interleaving/` have the same for the other branches |
+| `multi_sf_report/sf56_explicit_hang/` | `c10db2c`: search for the hang at SF5 and SF6, comparisons before and after the fix. Start with `README.txt` |
 | `multi_sf_report/varying_packets/` | `9240820`: search for the packets that varied from run to run, comparisons before and after the fix. Start with `README.txt` |
 | `multi_sf_report/wrong_payloads/` | Comparison of the wrong payloads that passed the CRC with the sent packets (`tail.py`) |
 | `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
