@@ -2,7 +2,7 @@
 
 **Snapshot date** — 2026-12-28
 
-**Resume here.** The long-interleaving stall and the deinterleaver's loss of codewords are fixed on all three branches. The last frames of a file are no longer lost. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding. Upstream `master` (`9b51855`) is merged since `8842490`, and reception is unchanged.
+**Resume here.** The long-interleaving stall and the deinterleaver's loss of codewords are fixed on all three branches. The last frames of a file are no longer lost. The Multi-SF receiver now filters the input by default when the sample rate exceeds the bandwidth. Start with the [performance report](docs/multi_sf_performance.html). Check the eight incorrect payloads that passed CRC, then trace the remaining foreign packets with the filter enabled. Keep synchronization fixed while evaluating collision-aware decoding. Upstream `master` (`9b51855`) is merged since `8842490`, and reception is unchanged. Since `c722b58`, the result no longer depends on how full the input buffer is.
 
 Newer work is on the branch `multi-sf-better-sync`. Its version of this document has the live tests and an explanation for the incorrect payloads that passed CRC.
 
@@ -10,11 +10,11 @@ Newer work is on the branch `multi-sf-better-sync`. Its version of this document
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-rx` | `8842490` | 84/84 | `fork/multi-sf-rx` was at `9fd9887`, without the merge of `sf5-sf6` |
-| `sf5-sf6` | `7efd412` | 73/73 | `fork/sf5-sf6` was at `1aadc6d`, without the merge of `master` |
+| `multi-sf-rx` | `c722b58` | 85/85 | `fork/multi-sf-rx` is the same |
+| `sf5-sf6` | `f82f4bc` | 74/74 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:13. `fork/master` is the same as upstream's `master` (`9b51855`). The fork has the stall fix and the deinterleaver fix on all three branches. `long-interleaving` doesn't have the four latest commits of `master` yet. The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:45. `fork/master` is the same as upstream's `master` (`9b51855`). The fork has the stall fix and the deinterleaver fix on all three branches. `long-interleaving` doesn't have the four latest commits of `master` yet. It isn't affected by the [read in front of the input](#fixed-read-in-front-of-the-input-c722b58). The Multi-SF wrapper, channel filter and performance report are on `multi-sf-rx`.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch.
 
@@ -42,9 +42,21 @@ for t in python/lora_sdr/qa_*.py; do
 done
 ```
 
-**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,766 of the 4,096 shared memory segments that Linux allows by default.
+**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,870 of the 4,096 shared memory segments that Linux allows by default.
 
 If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and set `XDG_CACHE_HOME="$build_dir/cache"`.
+
+## Fixed read in front of the input (`c722b58`)
+
+The fix is `c722b58` on `multi-sf-rx`, `f82f4bc` on `sf5-sf6` and `9240820` on `multi-sf-better-sync`. Upstream `master` and `long-interleaving` don't have this error.
+
+`refine_frac_offsets()` in [frame_sync](lib/frame_sync_impl.cc) could leave a time offset of more than half a chip. From 0.875 chips on, the first sample of each symbol was read in front of the input. When the input buffer is completely full, the block before has already overwritten that place, so the result depended on the timing of the blocks. This was noticed in damaged packets of another network, which differed from run to run.
+
+- **Who was affected:** mainly files at full speed and overloaded receivers, because the buffer is hardly ever full otherwise. In simulation, own packets only reach such an offset when the carrier drifts by 2 to 4 bins.
+- **Fix:** whole chips are moved into the read position. GNU Radio ignores a negative number of consumed samples. If moving the chips would need one, the offset is limited to half a chip instead.
+- **Reception, recordings:** in 33 replays of 29 live recordings, 35,234 valid packets of the own network arrived both before and after. One was lost and another one gained. After a moved chip, the next search starts one chip earlier, which can change the result for a packet at the limit.
+- **Reception, `sf5-sf6`:** in simulation, both versions received 2,417 of 10,770 packets at 28 levels, most of them below the sensitivity limit. The recordings weren't replayed with this branch.
+- **Test:** 029 in [qa_frame_sync.py](python/lora_sdr/qa_frame_sync.py) compares the symbols with a huge and a small input buffer. It fails without the fix.
 
 ## Merge of upstream `master` (`8842490`)
 
@@ -111,6 +123,7 @@ For a focused check, run `LD_LIBRARY_PATH="$build_dir/lib" python "$build_dir/ru
 | `7bc6bd4` | The deinterleaver no longer loses codewords when the next block is slow to read, see [above](#fixed-loss-with-a-slow-next-block). |
 | `bdf0e76` | The last frames of a file are no longer lost, see [above](#fixed-loss-at-the-end-of-a-file). |
 | `8842490` | Merge of `sf5-sf6` with upstream `master`, see [above](#merge-of-upstream-master-8842490). |
+| `c722b58` | No more samples are read in front of the input, see [above](#fixed-read-in-front-of-the-input-c722b58). |
 
 ## Full receiver with default filtering (`397c39b`)
 
@@ -211,6 +224,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/README.txt`, `multi_sf_report/397c39b/` | Report rebuild instructions, raw results and replay jobs. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
 | `multi_sf_report/merge_master/` | Comparison before and after the merges, scripts and results. See `README.txt` in `multi-sf-rx/` and `sf5-sf6/` |
+| `multi_sf_report/varying_packets/` | `c722b58`: search for the packets that varied from run to run, comparisons before and after the fix. Start with `README.txt` |
 | `multisf_live_a944ab9/` | The three LR2021 recordings, the sender's logs and the packets received on `6a0916f` |
 | `similar_sync_words/result.txt`, `h.jsonl.gz` | Rule selection, held-out receiver comparisons and remaining foreign accepts |
 | `similar_sync_words/qsw2.jsonl.gz`, `qsw3.jsonl.gz` | `ee0d924` and recovery-disabled 56-pair results, seed 201 |
