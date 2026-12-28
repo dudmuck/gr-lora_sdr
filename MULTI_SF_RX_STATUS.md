@@ -215,6 +215,15 @@ Work is in million clock cycles per second of signal, accurate to about 10%. The
 - **Not worth a change:** `set_min_noutput_items` at the input filter doesn't collect larger portions. A block that does would add delay and could lose the end of a file.
 - **Reserve:** use the speed with a file, about 8 times real time with traffic at 1 MHz.
 
+## Wrong payloads with a valid CRC
+
+This is a property of LoRa's CRC, not a fault of the receiver. The CRC is calculated from all payload bytes except the last two, which are only XORed onto it. When the same bits are wrong in these two bytes and in the received CRC, the errors cancel out.
+
+- **Check:** all 51 wrong payloads of the simulated runs with `2ac8490` and `397c39b` were compared with the sent packets. In 50 of them, only the last two bytes are wrong, mostly by one or two bits. As their CRC was accepted, the received CRC must have the same wrong bits.
+- **The other one:** it has three wrong bytes in the middle, at SF5. That fits chance: a 16-bit CRC misses 1 in 65,536, and 39,590 frames had a wrong CRC.
+- **Frequency:** about 1 for every 800 frames with a wrong CRC, so mainly with very weak or disturbed packets. The differences between the versions (5 and 8, 9 and 5) are small counts of this effect.
+- **Consequence:** the receiver can't detect this with the CRC alone. Applications that can't accept it need a check of their own in the payload.
+
 ## Fixed loss at the end of a file
 
 The fix is `76ea175` on `multi-sf-better-sync` and `bdf0e76` on `multi-sf-rx`.
@@ -336,23 +345,17 @@ Reproduce the original result first. When using the Multi-SF wrapper, set `chann
 
 Start with SF5 under SF6, seed 714, flat gain, RX `0x22`. Payload indices 17 and 49 matched the transmitted sequence (zero-based). Log the sample offset, raw identifier bins, expected and competing peak powers, phase relative to the preamble, acceptance path and resulting PDU together. Check reverse TX/RX directions and fresh seeds before changing a threshold. At low SFs, exclude aliases that wrap to identical symbol pairs.
 
-### 2. Trace incorrect payloads that passed CRC
+### 2. Improve decoding during collisions
 
-These occurred in noise, before any list decoding: 5 of 15,120 packets with `2ac8490` and 8 with `397c39b`. In the cases examined on `397c39b`, the same bit was wrong in the last payload byte and the CRC. Keep these separate from valid packets received on the wrong network.
+Start in [fft_demod_impl.cc](lib/fft_demod_impl.cc) and [hamming_dec_impl.cc](lib/hamming_dec_impl.cc). Compare each collided packet to its clean counterpart. Measure correct-bin rank, header validity, soft-bit confidence and codeword score gaps. Test whether estimating structured interference across FFT bins improves likelihoods. Global LLR clipping gave no gain in the earlier 1,680-attempt subset. Keep synchronization fixed during decoder comparisons, and score every experiment against the exact transmitted bytes, because [wrong payloads can pass the CRC](#wrong-payloads-with-a-valid-crc).
 
-Start with SF7, seed 2, −10 dB, where both versions have entries in `wrong_valid` (`multi_sf_report/2ac8490/f.jsonl`). Replay the matching noise job from `397c39b/j_noise` and compare the transmitted bytes, received bytes and received CRC for each frame. Score every decoder experiment against the exact transmitted bytes. Applications that cannot tolerate these errors need an independent integrity check.
-
-### 3. Improve decoding during collisions
-
-Start in [fft_demod_impl.cc](lib/fft_demod_impl.cc) and [hamming_dec_impl.cc](lib/hamming_dec_impl.cc). Compare each collided packet to its clean counterpart. Measure correct-bin rank, header validity, soft-bit confidence and codeword score gaps. Test whether estimating structured interference across FFT bins improves likelihoods. Global LLR clipping gave no gain in the earlier 1,680-attempt subset. Keep synchronization fixed during decoder comparisons.
-
-### 4. Evaluate CRC-aided list decoding cautiously
+### 3. Evaluate CRC-aided list decoding cautiously
 
 An offline experiment at `546430a` retried one runner-up Hamming codeword at a time at the eight least-confident payload positions, keeping received CRC bytes fixed. It recovered 67 additional correct payloads from 600 CRC failures, **but also accepted one incorrect correction**. The false case was SF9 under SF7 at +18 dB, seed 172, CR 4/7, packet #070. It was the first-ranked retry.
 
 Keep this experimental. Check exact transmitted bytes independently of the CRC, quantify false corrections on held-out corrupt packets, preserve original CRC status and flag any corrections. Leave packets without CRC and packets already passing CRC unchanged.
 
-### 5. Validate on physical AGC hardware
+### 4. Validate on physical AGC hardware
 
 Compare fixed gain and AGC on the same input levels, with and without overlaps. Prioritize SF5 under SF8 at +6 dB and SF6 under SF10 at +8 dB. Record gain timing, clipping, settling behavior and exact payloads. The software gain profiles do not model those hardware effects.
 
@@ -374,6 +377,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/search_limit/` | The limit of the pattern search: recorded searches, comparison of rules, long preambles and loads |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
+| `multi_sf_report/wrong_payloads/` | Comparison of the wrong payloads that passed the CRC with the sent packets (`tail.py`) |
 | `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
