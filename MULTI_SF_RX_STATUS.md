@@ -1,20 +1,22 @@
 # Multi-SF LoRa receiver status and next steps
 
-**Snapshot date** — 2026-12-27
+**Snapshot date** — 2026-12-28
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with the current version passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives the same frames as the current version, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `fc3cba5` | 98/98 | `fork/multi-sf-better-sync` is at `d8363e9`, without `f1b8b7c` |
-| `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All commits up to `968d864` are in `fork/multi-sf-better-sync` |
+| `multi-sf-better-sync` | `94fc086` | 101/101 | `fork/multi-sf-better-sync` was at `4f79893`, without the merge of `master` |
+| `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All its commits are in `fork/multi-sf-better-sync` |
 | `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `9fd9887`, with the same code |
 | `sf5-sf6` | `1aadc6d` | 70/70 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-27 at 19:29. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 10:53. `fork/master` is the same as upstream's `master` (`9b51855`). Of the local branches in the table, only `multi-sf-better-sync` contains its four latest commits, see [below](#merge-of-upstream-master-94fc086).
+
+`better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -61,10 +63,11 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `d0f6b2b` | The sync word is checked with the phase of the preamble, see [below](#sync-word-check-with-the-phase-of-the-preamble-d0f6b2b). It replaces the check of `02b4d52`. |
 | `968d864` | The search for the sync word ends when there are no more upchirps, see [below](#end-of-the-pattern-search-968d864). Less CPU load in noise, reception is unchanged. |
 | `f1b8b7c` | `fft_demod` keeps its FFT plan and buffers, see [below](#fft-plan-in-fft_demod-f1b8b7c). Less CPU load with packets, reception is identical. |
+| `94fc086` | Merge of upstream `master`, see [below](#merge-of-upstream-master-94fc086). Soft decoding of 4/4 and long interleaving needs less CPU time. |
 
 ## Full receiver (`2ac8490`)
 
-Both versions got the same signals, with soft decoding and the channel filter. The current version `fc3cba5` receives the same frames as `2ac8490`. The [performance report](docs/multi_sf_performance.html) has the details.
+Both versions got the same signals, with soft decoding and the channel filter. The current version `94fc086` receives the same frames as `2ac8490`. The [performance report](docs/multi_sf_performance.html) has the details.
 
 | Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`2ac8490`) |
 |---|---:|---:|
@@ -234,6 +237,17 @@ Compare loads only between runs that alternate between the versions. The same ve
 - **One SF, strong packets at 125 kHz:** SF7, SF10 and SF12 need 10 to 12% less CPU time with soft decoding, and 10 to 21% with hard decoding.
 - **All eight SFs, traffic at the pace of a radio:** 195 → 189% of a core at 1 MHz, 39 → 37% at 125 kHz.
 - **Test:** 006 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py) changes the spreading factor from frame to frame. It fails if an old plan is used.
+
+## Merge of upstream `master` (`94fc086`)
+
+Upstream `master` had four new commits: the fix for 1-byte payloads with CRC (#168), which this branch already had, faster soft decoding in `fft_demod` (#165), a fix of the simulation script (#164), and conda packages for 64-bit Linux only (#170).
+
+- **Conflict in [fft_demod](lib/fft_demod_impl.cc):** the merge has upstream's faster loop, but with `bin_to_symbol()` of this branch. Upstream's formula there would lose the tolerance to a frequency that drifts down. The same applies when `master` is merged into the other branches.
+- **What gets faster:** only soft decoding of 4/4 and long interleaving. The receiver for one SF needs 12 to 18% less CPU time at SF7 and 19 to 24% less at SF10. The coding rates 4/5 to 4/8 are decoded as whole blocks, which the merge doesn't change.
+- **Reception, recordings:** in 33 replays of 29 live recordings, 36,746 of 36,747 frames are identical. The other one is a damaged frame of another network with a wrong CRC. Two such frames also vary by a few bytes from run to run without the merge. The cause is unknown.
+- **Reception, 4/4 and long interleaving:** with the same noise near the sensitivity limit, both versions received the same 10,204 frames (SF7 and SF10, 56 combinations of coding rate and level).
+- **Simulation script:** [tx_rx_simulation.py](apps/simulation/flowgraph/tx_rx_simulation.py) stopped with an error before and works now. It misses the last frame of each run.
+- **Tests:** upstream's `qa_crc_verif.py` adds 3 tests. It mostly repeats [qa_crc.py](python/lora_sdr/qa_crc.py).
 
 ## CPU load at the pace of a radio
 
@@ -416,6 +430,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/search_limit/` | The limit of the pattern search: recorded searches, comparison of rules, long preambles and loads |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
+| `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt` |
 | `multi_sf_report/wrong_payloads/` | Comparison of the wrong payloads that passed the CRC with the sent packets (`tail.py`) |
 | `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
