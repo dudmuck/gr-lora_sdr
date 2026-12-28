@@ -2,19 +2,19 @@
 
 **Snapshot date** — 2026-12-28
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives the same frames as the current version, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives practically the same packets as the current version, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `94fc086` | 101/101 | `fork/multi-sf-better-sync` was at `4f79893`, without the merge of `master` |
+| `multi-sf-better-sync` | `9240820` | 102/102 | `fork/multi-sf-better-sync` is the same |
 | `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All its commits are in `fork/multi-sf-better-sync` |
-| `multi-sf-rx` | `8842490` | 84/84 | `fork/multi-sf-rx` was at `9fd9887`, without the merge of `sf5-sf6` |
-| `sf5-sf6` | `7efd412` | 73/73 | `fork/sf5-sf6` was at `1aadc6d`, without the merge of `master` |
+| `multi-sf-rx` | `c722b58` | 85/85 | `fork/multi-sf-rx` is the same |
+| `sf5-sf6` | `f82f4bc` | 74/74 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:13. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into the local branches `multi-sf-better-sync`, `sf5-sf6` and `multi-sf-rx`, see [below](#merge-of-upstream-master-94fc086). `better-sync` and `long-interleaving` don't have them yet.
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:45. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into `multi-sf-better-sync`, `sf5-sf6` and `multi-sf-rx`, see [below](#merge-of-upstream-master-94fc086). `better-sync` and `long-interleaving` don't have them yet. `better-sync` and `soft-block-decoder` also still have the [read in front of the input](#fixed-read-in-front-of-the-input-9240820).
 
 `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -44,7 +44,7 @@ for t in python/lora_sdr/qa_*.py; do
 done
 ```
 
-**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,766 of the 4,096 shared memory segments that Linux allows by default.
+**Don't use `ctest` when another version of the module is installed.** Python finds the installed `gnuradio.lora_sdr` before the one in the build directory, so CTest tests the installed version. `run_qa.py` puts the build first. Run the files one after another: `qa_frame_sync.py` alone uses 3,870 of the 4,096 shared memory segments that Linux allows by default.
 
 If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "$build_dir/cache/gnuradio"` and set `XDG_CACHE_HOME="$build_dir/cache"`.
 
@@ -64,10 +64,11 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `968d864` | The search for the sync word ends when there are no more upchirps, see [below](#end-of-the-pattern-search-968d864). Less CPU load in noise, reception is unchanged. |
 | `f1b8b7c` | `fft_demod` keeps its FFT plan and buffers, see [below](#fft-plan-in-fft_demod-f1b8b7c). Less CPU load with packets, reception is identical. |
 | `94fc086` | Merge of upstream `master`, see [below](#merge-of-upstream-master-94fc086). Soft decoding of 4/4 and long interleaving needs less CPU time. |
+| `9240820` | No more samples are read in front of the input, see [below](#fixed-read-in-front-of-the-input-9240820). The fix is `c722b58` on `multi-sf-rx` and `f82f4bc` on `sf5-sf6`. |
 
 ## Full receiver (`2ac8490`)
 
-Both versions got the same signals, with soft decoding and the channel filter. The current version `94fc086` receives the same frames as `2ac8490`. The [performance report](docs/multi_sf_performance.html) has the details.
+Both versions got the same signals, with soft decoding and the channel filter. The version `94fc086` receives the same frames as `2ac8490`, and the current version `9240820` practically the same packets, see [below](#fixed-read-in-front-of-the-input-9240820). The [performance report](docs/multi_sf_performance.html) has the details.
 
 | Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`2ac8490`) |
 |---|---:|---:|
@@ -245,10 +246,23 @@ Upstream `master` had four new commits: the fix for 1-byte payloads with CRC (#1
 - **Conflict in [fft_demod](lib/fft_demod_impl.cc):** the merge has upstream's faster loop, but with `bin_to_symbol()` of this branch. Upstream's formula there would lose the tolerance to a frequency that drifts down. `sf5-sf6` has the same solution (`7efd412`), and `multi-sf-rx` got it by merging `sf5-sf6` (`8842490`). Reception is unchanged on both.
 - **Remaining branches:** merge `sf5-sf6` into `better-sync` and `soft-block-decoder`. Then only the test list in `python/lora_sdr/CMakeLists.txt` conflicts. `long-interleaving` needs `master` itself, with the same conflict in `fft_demod`.
 - **What gets faster:** only soft decoding of 4/4 and long interleaving. The receiver for one SF needs 12 to 18% less CPU time at SF7 and 19 to 24% less at SF10. The coding rates 4/5 to 4/8 are decoded as whole blocks, which the merge doesn't change.
-- **Reception, recordings:** in 33 replays of 29 live recordings, 36,746 of 36,747 frames are identical. The other one is a damaged frame of another network with a wrong CRC. Two such frames also vary by a few bytes from run to run without the merge. The cause is unknown.
+- **Reception, recordings:** in 33 replays of 29 live recordings, 36,746 of 36,747 frames are identical. The other one is a damaged frame of another network with a wrong CRC. Two such frames also vary by a few bytes from run to run without the merge. The cause is fixed since `9240820`, see [below](#fixed-read-in-front-of-the-input-9240820).
 - **Reception, 4/4 and long interleaving:** with the same noise near the sensitivity limit, both versions received the same 10,204 frames (SF7 and SF10, 56 combinations of coding rate and level).
 - **Simulation script:** [tx_rx_simulation.py](apps/simulation/flowgraph/tx_rx_simulation.py) stopped with an error before and works now. It misses the last frame of each run.
 - **Tests:** upstream's `qa_crc_verif.py` adds 3 tests. It mostly repeats [qa_crc.py](python/lora_sdr/qa_crc.py).
+
+## Fixed read in front of the input (`9240820`)
+
+The fix is `9240820` on `multi-sf-better-sync`, `c722b58` on `multi-sf-rx` and `f82f4bc` on `sf5-sf6`. Upstream `master` and `long-interleaving` don't have this error.
+
+`refine_frac_offsets()` in [frame_sync](lib/frame_sync_impl.cc) could leave a time offset of more than half a chip. From 0.875 chips on, the first sample of each symbol was read in front of the input. When the input buffer is completely full, the block before has already overwritten that place, so the result depended on the timing of the blocks.
+
+- **Who was affected:** mainly files at full speed and overloaded receivers, because the buffer is hardly ever full otherwise. In the recordings, 4 of 36,600 frames received with the own sync word had such an offset. In simulation, own packets only reach it when the carrier drifts by 2 to 4 bins.
+- **Fix:** whole chips are moved into the read position. GNU Radio ignores a negative number of consumed samples. If moving the chips would need one, the offset is limited to half a chip instead.
+- **Repeated runs:** 16 runs over the same section, with the input in random portions, gave 13 different results before and one after.
+- **Reception, recordings:** in 33 replays of 29 live recordings, all valid packets of the own network are identical. One packet of another network with a valid CRC is no longer accepted.
+- **Reception, simulation:** 14,130 of 17,950 packets, compared with 14,131 before (SF5, SF7, SF9 and SF12 at 51 levels, partly with carrier offsets of 22 to 31 kHz).
+- **Test:** 029 in [qa_frame_sync.py](python/lora_sdr/qa_frame_sync.py) compares the symbols with a huge and a small input buffer. It fails without the fix.
 
 ## CPU load at the pace of a radio
 
@@ -432,6 +446,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
 | `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt`. The folders `sf5-sf6/` and `multi-sf-rx/` have the same for these branches |
+| `multi_sf_report/varying_packets/` | `9240820`: search for the packets that varied from run to run, comparisons before and after the fix. Start with `README.txt` |
 | `multi_sf_report/wrong_payloads/` | Comparison of the wrong payloads that passed the CRC with the sent packets (`tail.py`) |
 | `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
