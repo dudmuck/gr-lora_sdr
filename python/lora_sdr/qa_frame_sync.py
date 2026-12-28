@@ -60,6 +60,8 @@ class FrameSyncTestCase(LoraTestCase):
         tb = gr.top_block()
         tb.connect(src, rx, sink)
         tb.run()
+        mean_time = rx.lora_sdr_frame_sync_0.pc_work_time_avg()  # only with performance counters
+        self.n_calls = round(rx.lora_sdr_frame_sync_0.pc_work_time_total() / mean_time) if mean_time else None
         info = [pmt.to_python(tag.value) for tag in symbols.tags() if pmt.symbol_to_string(tag.key) == "frame_info"]
         self.symbols = np.array(symbols.data(), np.complex64)
         return bytes(sink.data()), [i for i in info if i["is_header"]], np.array(log.data()).reshape(-1, 5)

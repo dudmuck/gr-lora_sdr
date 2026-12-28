@@ -37,7 +37,7 @@ namespace gr {
       void start(const std::vector<std::vector<float>> &upchirps);
       void stop() { m_active = false; }
 
-      /// False when stopped, and after the end of a preamble with another sync word
+      /// False when stopped, after the end of a preamble with another sync word, and when the upchirps have ended without a pattern
       bool is_active() const { return m_active; }
 
       /**
@@ -60,6 +60,11 @@ namespace gr {
       /// Each symbol also has at least this part of the amplitude of the upchirps, minus a margin for the noise
       static constexpr float LEVEL_FACTOR = 0.7f, LEVEL_MARGIN = 1.5f;
 
+      /// The search ends after this many windows in a row without a clear upchirp, as after a false detection in noise. The
+      /// pattern itself has LENGTH of them. The others are for upchirps disturbed by another signal.
+      static constexpr int MAX_UNCLEAR_WINDOWS = LENGTH + 7;
+      static constexpr float MIN_CLEAR_POWER = 4; ///< of a clear upchirp, relative to the noise in its window
+
       struct window
       {
         std::vector<float> up, down;  ///< power in each bin
@@ -70,6 +75,7 @@ namespace gr {
       std::vector<uint16_t> m_net_ids;
       float m_min_sum = 0;          ///< lowest sum of the powers of the four symbols, relative to the noise
       float m_level = 0;            ///< mean power of the upchirps
+      int m_n_unclear = 0;          ///< windows since the last clear upchirp
       std::deque<window> m_windows;
       std::deque<float> m_noise;    ///< noise in a bin, of the upchirps from start() and of m_windows
       int m_down_bin = 0;

@@ -5,6 +5,9 @@
 """Synchronisation of frames near the sensitivity limit. In its own file, as qa_frame_sync needs most of the shared memory
 segments Linux allows for its receivers."""
 
+import os
+from unittest import mock
+
 import numpy as np
 from gnuradio import gr_unittest
 
@@ -117,6 +120,29 @@ class qa_weak_frames(FrameSyncTestCase):
                         self.assertGreaterEqual(data.count(payload), 0.88 * n_frames)
                     else:
                         self.assertLessEqual(data.count(payload), 0.1 * n_frames)
+
+    def test_008_long_weak_preambles(self):
+        """The search for the end of the preamble goes on as long as there are upchirps."""
+        sf, n_frames, payload = 7, 200, b"LoRa!"
+        n, rng = OS << sf, np.random.default_rng(1)
+        frame = self._frame(payload.decode(), sf)
+        samples = [np.zeros(20 * n)]
+        for _ in range(n_frames):  # 72 upchirps instead of 8
+            copy = frame[rng.integers(STEPS)::STEPS]
+            copy = np.concatenate([np.tile(copy[:n], 64), copy])
+            samples += [copy * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy))),
+                        np.zeros(10 * n + rng.integers(n))]
+        data, _, _ = self._receive(samples, sf, snr=-10, center_freq=4000000000, soft_decoding=True)
+        self.assertGreaterEqual(data.count(payload), 0.97 * n_frames)
+
+    def test_009_search_ends_in_noise(self):
+        """After a false detection, the receiver soon goes on with many windows per call."""
+        sf, n_windows = 5, 100000
+        with mock.patch.dict(os.environ, GR_CONF_PERFCOUNTERS_ON="True"):
+            self._receive([np.zeros(n_windows * (OS << sf))], sf, snr=0, center_freq=4000000000)
+        if self.n_calls is None:
+            self.skipTest("GNU Radio without performance counters")
+        self.assertLess(self.n_calls, 0.1 * n_windows)
 
 
 if __name__ == "__main__":
