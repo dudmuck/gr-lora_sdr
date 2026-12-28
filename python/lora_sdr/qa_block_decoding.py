@@ -120,6 +120,42 @@ class qa_block_decoding(gr_unittest.TestCase):
                 block[rng.integers(1, len(block)):] *= rng.choice((0.25, 4))
         self.assertLessEqual(self._wrong_blocks(7, 1, False, -10.5, disturb=step), 25)
 
+    def _demodulate(self, frames, soft_decoding, max_log_approx):
+        """Frames (sf, cr, symbols x 2^sf samples), the first 8 symbols are the header -> output of one fft_demod block"""
+        tags, offset = [], 0
+        for sf, cr, samples in frames:
+            tags += [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=True),
+                     frame_info_tag(offset + (8 << sf), is_header=False, err=0, cr=cr, pay_len=255, crc=0,
+                                    symb_numb=len(samples), ldro=False)]
+            offset += samples.size
+        samples = np.concatenate([samples.ravel() for _, _, samples in frames]).astype(np.complex64)
+        src = blocks.vector_source_c(samples.tolist(), False, 1, tags)
+        demod = lora_sdr.fft_demod(soft_decoding, max_log_approx)
+        size = demod.output_signature().sizeof_stream_item(0)
+        sink = blocks.vector_sink_b(size)
+        tb = gr.top_block()
+        tb.connect(src, demod, sink)
+        tb.run()
+        return np.array(sink.data(), np.uint8).reshape(-1, size)
+
+    def test_006_spreading_factor_changes(self):
+        """Frames with other spreading factors before them give the same output as alone. CR 4/4 has no block decoding."""
+        rng = np.random.default_rng(6)
+        frames, values = [], []
+        for sf, cr in ((7, 1), (12, 0), (5, 4), (11, 2), (6, 0), (7, 0), (8, 3), (12, 1), (9, 0), (10, 4), (5, 0)):
+            values.append(rng.integers(0, 1 << sf, 2 * (4 + cr)))
+            samples = np.concatenate([self._modulate(np.zeros(8, int), sf, True), self._modulate(values[-1], sf, False)])
+            samples += (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape)) * np.sqrt(0.5)
+            frames.append((sf, cr, samples))
+        for soft_decoding, max_log_approx in ((False, True), (True, True), (True, False)):
+            with self.subTest(soft_decoding=soft_decoding, max_log_approx=max_log_approx):
+                alone = [self._demodulate([frame], soft_decoding, max_log_approx) for frame in frames]
+                np.testing.assert_array_equal(self._demodulate(frames, soft_decoding, max_log_approx), np.concatenate(alone))
+                for out, sent in zip(alone, values):
+                    self.assertEqual(len(out), 8 + len(sent))
+                    if not soft_decoding:
+                        np.testing.assert_array_equal(out.copy().view(np.uint16).ravel()[8:], sent)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_block_decoding)
