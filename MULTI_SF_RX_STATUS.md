@@ -8,13 +8,13 @@
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `2ac8490` | 97/97 | `fork/multi-sf-better-sync` is at `9f9b80a`, with the same code |
-| `better-sync` (fixed SF) | `968d864` | 86/86 | No branch on the fork, but all commits are in `multi-sf-better-sync` |
+| `multi-sf-better-sync` | `fc3cba5` | 98/98 | `fork/multi-sf-better-sync` is at `d8363e9`, without `f1b8b7c` |
+| `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All commits up to `968d864` are in `fork/multi-sf-better-sync` |
 | `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `9fd9887`, with the same code |
 | `sf5-sf6` | `1aadc6d` | 70/70 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-27 at 18:42. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
+Remote tips were checked with `git ls-remote` on 2026-12-27 at 19:29. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -60,10 +60,11 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `76ea175` | The last frames of a file are no longer lost, see [below](#fixed-loss-at-the-end-of-a-file). |
 | `d0f6b2b` | The sync word is checked with the phase of the preamble, see [below](#sync-word-check-with-the-phase-of-the-preamble-d0f6b2b). It replaces the check of `02b4d52`. |
 | `968d864` | The search for the sync word ends when there are no more upchirps, see [below](#end-of-the-pattern-search-968d864). Less CPU load in noise, reception is unchanged. |
+| `f1b8b7c` | `fft_demod` keeps its FFT plan and buffers, see [below](#fft-plan-in-fft_demod-f1b8b7c). Less CPU load with packets, reception is identical. |
 
 ## Full receiver (`2ac8490`)
 
-Both versions got the same signals, with soft decoding and the channel filter. The [performance report](docs/multi_sf_performance.html) has the details.
+Both versions got the same signals, with soft decoding and the channel filter. The current version `fc3cba5` receives the same frames as `2ac8490`. The [performance report](docs/multi_sf_performance.html) has the details.
 
 | Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`2ac8490`) |
 |---|---:|---:|
@@ -79,7 +80,7 @@ Both versions got the same signals, with soft decoding and the channel filter. T
 | Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 9 |
 | CPU load at 125 kHz, noise / traffic, in % of one core | 9 / 14 | 2 / 12 |
 
-Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.1 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 22% in noise and 37% with traffic.
+Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.1 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed. At the pace of a radio, it was about 22% in noise and 37% with traffic, mainly because the CPU runs at a lower clock then, see [below](#cpu-load-at-the-pace-of-a-radio).
 
 At 1 MHz bandwidth, the load for a file is 19% in noise and 84% with traffic. At the pace of a radio, it is 82% and 193%.
 
@@ -186,6 +187,33 @@ Now the search ends after `MAX_UNCLEAR_WINDOWS` (12) windows in a row without a 
 - **Tests:** 008 (long weak preambles) and 009 (number of calls in noise) in [qa_weak_frames.py](python/lora_sdr/qa_weak_frames.py). Test 009 needs GNU Radio's performance counters and is skipped without them.
 
 Compare loads only between runs that alternate between the versions. The same version differed by up to 10% from one session to the next.
+
+## FFT plan in `fft_demod` (`f1b8b7c`)
+
+[fft_demod](lib/fft_demod_impl.cc) calculated the FFT plan and allocated its buffers again for every symbol. Now it prepares them when the spreading factor changes. The FFT is the same.
+
+- **Reception:** the block's output is identical in 32 settings (SF5 to SF12, hard decoding, block decoding, LLRs). In 13 replays of 11 live recordings, all 31,181 frames are identical and in the same order.
+- **One SF, strong packets at 125 kHz:** SF7, SF10 and SF12 need 10 to 12% less CPU time with soft decoding, and 10 to 21% with hard decoding.
+- **All eight SFs, traffic at the pace of a radio:** 195 → 189% of a core at 1 MHz, 39 → 37% at 125 kHz.
+- **Test:** 006 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py) changes the spreading factor from frame to frame. It fails if an old plan is used.
+
+## CPU load at the pace of a radio
+
+The load in percent is much higher at the pace of a radio than with a file. This is mainly the clock of the CPU, not more work. The load is a share of time: busy cores run at about 3 GHz, partly idle ones at about 1 GHz.
+
+| All eight SFs (`fc3cba5`) | Load, file | Load, pace of a radio | Work, file | Work, pace of a radio |
+|---|---:|---:|---:|---:|
+| 125 kHz, noise | 2.5% at 3.29 GHz | 31% at 0.89 GHz | 84 | 280 |
+| 125 kHz, traffic | 10% at 2.93 GHz | 44% at 0.90 GHz | 290 | 390 |
+| 1 MHz, noise | 20% at 3.31 GHz | 98% at 0.95 GHz | 670 | 910 |
+| 1 MHz, traffic | 88% at 2.60 GHz | 201% at 1.03 GHz | 2,280 | 2,040 |
+
+Work is in million clock cycles per second of signal, accurate to about 10%. The loads include the measuring setup. The pace was simulated, with portions of 2 ms, on an i7-12700.
+
+- **Counter-test:** with all threads on two cores, these ran at about 3 GHz, and traffic at 1 MHz took 77 to 84% at the pace of a radio, as with a file.
+- **Extra work:** each portion of samples wakes up all receivers. At 125 kHz, portions of 8 to 16 ms instead of 2 ms save 19 to 25%. At 1 MHz, portions above 2 ms save nothing more.
+- **Not worth a change:** `set_min_noutput_items` at the input filter doesn't collect larger portions. A block that does would add delay and could lose the end of a file.
+- **Reserve:** use the speed with a file, about 8 times real time with traffic at 1 MHz.
 
 ## Fixed loss at the end of a file
 
@@ -345,6 +373,8 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/phase_check/` | The check with the phase: the nine live cases, recorded decisions, comparison of rules and results. Start with `README.txt` |
 | `multi_sf_report/search_limit/` | The limit of the pattern search: recorded searches, comparison of rules, long preambles and loads |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
+| `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
+| `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
 | `multi_sf_report/ee0d924/data/after_fix.jsonl` | Results on `41954d4` for the two signals that previously stalled the receiver |
 | `similar_sync_words/result.txt`, `h.jsonl.gz` | Rule selection, held-out receiver comparisons and remaining foreign accepts |
