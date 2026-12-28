@@ -27,6 +27,7 @@ namespace gr {
             m_windows.clear();
             m_noise.clear();
             m_level = 0;
+            m_n_unclear = 0;
             for (const std::vector<float> &power : upchirps) {
                 m_noise.push_back(noise_power(power));
                 m_level += std::max({power_at(power, -1), power[0], power[1]}) / upchirps.size();
@@ -42,6 +43,15 @@ namespace gr {
             m_windows.push_back({up, down, noise_power(up), noise_power(down)});
             // An upchirp has its power in all bins as a downchirp, and the other way round
             m_noise.push_back(std::min(m_windows.back().noise_up, m_windows.back().noise_down));
+
+            // Noise often passes the check of the level below, when the upchirps are weak, too
+            const bool is_clear = std::max({power_at(up, -1), up[0], up[1]}) > MIN_CLEAR_POWER * m_windows.back().noise_up;
+            m_n_unclear = is_clear ? 0 : m_n_unclear + 1;
+            if (m_n_unclear >= MAX_UNCLEAR_WINDOWS) {
+                stop();
+                return false;
+            }
+
             const int first = first_net_id();
             if (first < 0)
                 return false;
