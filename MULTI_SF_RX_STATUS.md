@@ -10,11 +10,11 @@
 |---|---|---:|---|
 | `multi-sf-better-sync` | `94fc086` | 101/101 | `fork/multi-sf-better-sync` was at `4f79893`, without the merge of `master` |
 | `better-sync` (fixed SF) | `f1b8b7c` | 87/87 | No branch on the fork. All its commits are in `fork/multi-sf-better-sync` |
-| `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `9fd9887`, with the same code |
-| `sf5-sf6` | `1aadc6d` | 70/70 | `fork/sf5-sf6` is the same |
+| `multi-sf-rx` | `8842490` | 84/84 | `fork/multi-sf-rx` was at `9fd9887`, without the merge of `sf5-sf6` |
+| `sf5-sf6` | `7efd412` | 73/73 | `fork/sf5-sf6` was at `1aadc6d`, without the merge of `master` |
 | `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 10:53. `fork/master` is the same as upstream's `master` (`9b51855`). Of the local branches in the table, only `multi-sf-better-sync` contains its four latest commits, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 11:13. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into the local branches `multi-sf-better-sync`, `sf5-sf6` and `multi-sf-rx`, see [below](#merge-of-upstream-master-94fc086). `better-sync` and `long-interleaving` don't have them yet.
 
 `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -242,7 +242,8 @@ Compare loads only between runs that alternate between the versions. The same ve
 
 Upstream `master` had four new commits: the fix for 1-byte payloads with CRC (#168), which this branch already had, faster soft decoding in `fft_demod` (#165), a fix of the simulation script (#164), and conda packages for 64-bit Linux only (#170).
 
-- **Conflict in [fft_demod](lib/fft_demod_impl.cc):** the merge has upstream's faster loop, but with `bin_to_symbol()` of this branch. Upstream's formula there would lose the tolerance to a frequency that drifts down. The same applies when `master` is merged into the other branches.
+- **Conflict in [fft_demod](lib/fft_demod_impl.cc):** the merge has upstream's faster loop, but with `bin_to_symbol()` of this branch. Upstream's formula there would lose the tolerance to a frequency that drifts down. `sf5-sf6` has the same solution (`7efd412`), and `multi-sf-rx` got it by merging `sf5-sf6` (`8842490`). Reception is unchanged on both.
+- **Remaining branches:** merge `sf5-sf6` into `better-sync` and `soft-block-decoder`. Then only the test list in `python/lora_sdr/CMakeLists.txt` conflicts. `long-interleaving` needs `master` itself, with the same conflict in `fft_demod`.
 - **What gets faster:** only soft decoding of 4/4 and long interleaving. The receiver for one SF needs 12 to 18% less CPU time at SF7 and 19 to 24% less at SF10. The coding rates 4/5 to 4/8 are decoded as whole blocks, which the merge doesn't change.
 - **Reception, recordings:** in 33 replays of 29 live recordings, 36,746 of 36,747 frames are identical. The other one is a damaged frame of another network with a wrong CRC. Two such frames also vary by a few bytes from run to run without the merge. The cause is unknown.
 - **Reception, 4/4 and long interleaving:** with the same noise near the sensitivity limit, both versions received the same 10,204 frames (SF7 and SF10, 56 combinations of coding rate and level).
@@ -430,7 +431,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/search_limit/` | The limit of the pattern search: recorded searches, comparison of rules, long preambles and loads |
 | `multi_sf_report/faster_search/` | CPU time per thread at the pace of a radio, before and after `ae48712` |
 | `multi_sf_report/fft_plan/` | `f1b8b7c`: comparison of the output and loads |
-| `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt` |
+| `multi_sf_report/merge_master/` | `94fc086`: comparison before and after the merge of upstream `master`, scripts and results. Start with `README.txt`. The folders `sf5-sf6/` and `multi-sf-rx/` have the same for these branches |
 | `multi_sf_report/wrong_payloads/` | Comparison of the wrong payloads that passed the CRC with the sent packets (`tail.py`) |
 | `multi_sf_report/radio_pace/` | Load, clock and wake-ups of the blocks, with a file and at the pace of a radio |
 | `multi_sf_report/397c39b/` | Previous report, replay jobs and scripts. Update scratch paths before rerunning. |
