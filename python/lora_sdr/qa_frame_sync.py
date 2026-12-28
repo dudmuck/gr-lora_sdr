@@ -505,6 +505,27 @@ class qa_frame_sync(FrameSyncTestCase):
                         data, _, _ = self._receive(samples, sf, snr=20, sync_word=[receiver])
                         self.assertEqual(data, b"LoRa!" * n_right)
 
+    def test_029_same_symbols_with_any_input_buffer(self):
+        """A carrier that drifts by some bins can give a time offset of more than half a chip. The first sample of each symbol
+        was then read in front of the input, where a full buffer already contains later samples."""
+        drift, time_constant = -3, 9  # in bins, and in symbols
+        for sf in 5, 7:
+            n = OS << sf
+            frame, samples = self._frame("LoRa!", sf), []
+            for cfo, offset in itertools.product(np.arange(-0.5, 0.5, 1 / 16), range(0, OS * STEPS, OS * STEPS // 16)):
+                copy = frame[offset::STEPS]
+                t = np.arange(len(copy)) / n
+                phase = cfo * t + drift * time_constant * (1 - np.exp(-t / time_constant))
+                samples += [np.zeros(20 * n + offset * n // (OS * STEPS)), copy * np.exp(2j * np.pi * phase)]
+            samples.append(np.zeros(20 * n))
+            symbols = []
+            for input_buffer in 2 * sum(map(len, samples)), 4 * n:  # never full, and nearly always full
+                self._receive(samples, sf, snr=30, input_buffer=input_buffer, center_freq=4000000000)
+                symbols.append(self.symbols)
+            with self.subTest(sf=sf):
+                self.assertGreater(len(symbols[0]), 0)
+                np.testing.assert_array_equal(symbols[0], symbols[1])
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
