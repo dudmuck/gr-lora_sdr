@@ -2,19 +2,19 @@
 
 **Snapshot date** — 2026-12-27
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). It was tested on recordings, not live.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with the current version passed: 445 of 490 weaker packets near the limits arrived.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `2ac8490` | 97/97 | Local only |
-| `better-sync` (fixed SF) | `968d864` | 86/86 | Local only |
-| `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `6a0916f`, without `7bc6bd4` and `bdf0e76` |
-| `sf5-sf6` | `1aadc6d` | 70/70 | 2 ahead of `fork/sf5-sf6` (`6d76a86`) |
-| `long-interleaving` | `6022406` | 28/28 | 2 ahead of `fork/long-interleaving` (`513e6b4`) |
+| `multi-sf-better-sync` | `2ac8490` | 97/97 | `fork/multi-sf-better-sync` is at `9f9b80a`, with the same code |
+| `better-sync` (fixed SF) | `968d864` | 86/86 | No branch on the fork, but all commits are in `multi-sf-better-sync` |
+| `multi-sf-rx` | `bdf0e76` | 81/81 | `fork/multi-sf-rx` is at `9fd9887`, with the same code |
+| `sf5-sf6` | `1aadc6d` | 70/70 | `fork/sf5-sf6` is the same |
+| `long-interleaving` | `6022406` | 28/28 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote`. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, local only), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
+Remote tips were checked with `git ls-remote` on 2026-12-27 at 18:42. `better-sync` is based on `soft-block-decoder` (`7b1f0d9`, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -122,6 +122,27 @@ On 2026-12-27, an LR1110 and an LR2021 sent at the same time through a splitter 
 - **1 MHz without pauses:** all 4,514 packets of the LR2021 alone arrived. The load was 119% of a core, including tuning to the channel and recording.
 - **Foreign packets:** receivers with six other sync words accepted 9 of 7,440 weaker packets, compared with 2 for `multi-sf-rx`, and none of the stronger ones.
 - **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted.
+
+### Short repeat with the current version (`2ac8490`)
+
+In the evening of 2026-12-27, the same setup was used again at 125 kHz, with both chips at 0 dBm or less. This is the first live test of the phase check and of the limit of the pattern search. In two runs, the weaker packets had 64 instead of 12 preamble symbols.
+
+| Pair | Other packet stronger by | Weaker packets sent | Received live |
+|---|---:|---:|---:|
+| SF7 under SF9 | 11.8 dB | 60 | 52 |
+| SF7 under SF9, preamble 64 | 11.8 dB | 60 | 50 |
+| SF8 under SF12 | 15.9 dB | 60 | 53 |
+| SF9 under SF7 | 15.9 dB | 60 | 60 |
+| SF10 under SF8 | 17.4 dB | 40 | 39 |
+| SF11 under SF10 | 17.4 dB | 30 | 30 |
+| SF5 under SF8 | 6.1 dB | 60 | 51 |
+| SF5 under SF8, preamble 64 | 6.1 dB | 60 | 52 |
+| SF6 under SF10 | 9.1 dB | 60 | 58 |
+| All |  | 490 | 445 |
+
+- **Comparison:** the simulation predicts 449. The version of the midday test (`617920d`) gets 444 from the same recording.
+- **Stronger packets:** all 1,783 arrived. No samples were lost, and the load was 26% of a core.
+- **Foreign packets:** receivers with six other sync words accepted 2 of 2,940 weaker packets, and also 2 with `617920d`. That is too few to compare the versions. All four were in the SF5 run with 64 preamble symbols, but a simulation shows no effect of the preamble length: 7 of 10,000 with 12 symbols and 6 of 10,000 with 64.
 
 Three or more overlapping packets, hardware AGC and front-end overload from strong adjacent channels haven't been tested live.
 
@@ -248,7 +269,7 @@ The five remaining foreign accepts were SF5 under SF6 at +4 dB with RX `0x32` (t
 
 ## Next steps in priority order
 
-### 1. Test the sync word check live, and look at the remaining foreign accepts
+### 1. Look at the remaining foreign accepts during overlaps
 
 With TX `0x12` during stronger packets of another SF, 9 of 98,784 came through, compared with 12 on `397c39b`:
 
@@ -261,7 +282,7 @@ With TX `0x12` during stronger packets of another SF, 9 of 98,784 came through, 
 
 Of the 9, 7 were at SF5 and 2 at SF10. None of the 439,968 stronger packets was accepted. The results per SF pair are in `multi_sf_report/2ac8490/x.jsonl`. `0535ac9` had caused the increase: it finds the sync word and the downchirps together, but the check after it was ignored.
 
-The check has seen live signals only as recordings. Repeat the live overlap test with it, including RX words that differ in one digit. Test every further change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
+In the live tests, 1 of 7,440 (recording) and 2 of 2,940 came through. Test every further change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
 
 **Earlier findings with `ee0d924`**
 
@@ -318,6 +339,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/a944ab9/` | The same for the version before the phase check |
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
+| `multisf_overlap_2ac8490/` | Short repeat of the live test with overlaps. Results in `README.txt` and `result_B.json` |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
 | `multi_sf_report/foreign_fix/` | Search for the commit that let more foreign packets through, and variants of the first fix |
 | `multi_sf_report/phase_check/` | The check with the phase: the nine live cases, recorded decisions, comparison of rules and results. Start with `README.txt` |
