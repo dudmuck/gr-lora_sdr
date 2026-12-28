@@ -1342,6 +1342,15 @@ namespace gr
 
                         std::cout << "[frame_sync_impl.cc] " << frame_cnt << " CFO estimate: " << m_cfo_int + m_cfo_frac << ", STO estimate: " << k_hat - m_cfo_int + m_sto_frac << " snr est: " << snr_est << std::endl;
 #endif
+                        // The offset can be more than half a chip. Move whole chips into the read position, otherwise the first
+                        // sample of each symbol would be in front of the input, where it can be overwritten already.
+                        const int whole_chips = my_roundf(m_sto_frac);
+                        if (items_to_consume >= (int)m_os_factor * whole_chips)
+                        {
+                            items_to_consume -= (int)m_os_factor * whole_chips;
+                            m_sto_frac -= whole_chips;
+                        }
+                        m_sto_frac = std::min(m_sto_frac, 0.5f); // GNU Radio can't move the read position back
                     }
                 }
                 }
