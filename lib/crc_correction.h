@@ -53,11 +53,15 @@ namespace gr {
       /// Values of the symbols of all blocks except the first one, corrected if possible
       std::vector<std::vector<uint32_t>> finish();
 
+      /// Whether the last finish() replaced a block
+      bool corrected() const { return m_corrected; }
+
     private:
       std::vector<uint8_t> m_nibbles;  ///< whitened payload, CRC and padding, from the best candidates
       size_t m_first_nibbles = 0;      ///< how many of them are in the first block
       int m_bits = 0;
       int m_pay_len = 0;
+      bool m_corrected = false;
       std::vector<std::vector<block_decoder::candidate>> m_blocks;
 
       /// Nibbles of a block from number skip on: bit c of the first four symbols is nibble c

@@ -67,6 +67,7 @@ namespace gr {
       block_decoder m_block_decoder;   ///< Decodes the blocks when soft decoding
       crc_correction m_correction;     ///< Holds the blocks after the first one until the frame is complete
       bool m_hold_payload = false;     ///< The current frame goes through m_correction
+      tag_t m_payload_tag;             ///< frame_info tag of the payload, held together with it
       std::vector<uint32_t> m_first_block; ///< Values of the symbols of the first block
       int m_header_nibbles = 0;        ///< Length of the header in the first block
       size_t m_n_output = 0;           ///< Symbols of LLRs_block already written, when they don't fit at once

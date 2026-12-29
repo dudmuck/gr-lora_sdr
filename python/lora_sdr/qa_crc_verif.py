@@ -91,6 +91,25 @@ class qa_crc_verif(gr_unittest.TestCase):
         tb.wait()
         self.assertEqual(bytes(sink.data()), expected.encode())
 
+    def test_004_corrected_frames(self):
+        """The tag for a corrected frame can be on any of its nibbles, and is only for this frame."""
+        frame = [0x4, 0xF, 0xB, 0, 0, 0]  # whitened 1-byte payload and its CRC
+        n_frames, corrected = 12, (0, 3, 4, 8)
+        for position in range(len(frame)):
+            for max_items in 7, 1000:  # at once
+                with self.subTest(position=position, max_items=max_items):
+                    info = pmt.to_pmt({"crc": 1, "pay_len": 1})
+                    tags = [(i * len(frame), pmt.intern("frame_info"), info) for i in range(n_frames)]
+                    tags += [(i * len(frame) + position, pmt.intern("crc_corrected"), pmt.PMT_T) for i in corrected]
+                    source = blocks.vector_source_b(n_frames * frame, False, 1, [gr.tag_utils.python_to_tag(t) for t in tags])
+                    sink, tb = blocks.vector_sink_b(), gr.top_block()
+                    tb.connect(source, lora_sdr.dewhitening(), lora_sdr.crc_verif(0, False), sink)
+                    tb.run(max_items)
+                    self.assertEqual(list(sink.data()), n_frames * [0x0B])
+                    result = [pmt.to_python(tag.value) for tag in sink.tags()]
+                    self.assertEqual([(i["crc_valid"], i["crc_corrected"]) for i in result],
+                                     [(True, i in corrected) for i in range(n_frames)])
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_crc_verif)

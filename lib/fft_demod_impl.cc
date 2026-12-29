@@ -451,8 +451,12 @@ namespace gr {
                     return 0;
 
                 if (tags.size()){
+                    if (m_hold_payload) {
+                        m_payload_tag = tags[0];
+                    } else {
                         tags[0].offset = nitems_written(0);
                         add_item_tag(0, tags[0]);  // 8 LoRa symbols in the header
+                    }
                 }
 
                 m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf
@@ -466,9 +470,13 @@ namespace gr {
                         const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
                         if (m_hold_payload) {
                             m_correction.add_block(std::move(best));
-                            if (8 + m_correction.size() * block_size >= m_symb_numb)
+                            if (8 + m_correction.size() * block_size >= m_symb_numb) {
                                 for (const std::vector<uint32_t> &block : m_correction.finish())
                                     add_decisions(block, n_bits);
+                                m_payload_tag.offset = nitems_written(0);
+                                m_payload_tag.value = pmt::dict_add(m_payload_tag.value, pmt::string_to_symbol("crc_corrected"), pmt::from_bool(m_correction.corrected()));
+                                add_item_tag(0, m_payload_tag);
+                            }
                         } else {
                             add_decisions(best[0].values, n_bits);
                             if (is_header)

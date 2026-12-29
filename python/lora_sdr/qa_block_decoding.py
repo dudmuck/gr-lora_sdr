@@ -5,6 +5,7 @@
 """Soft decoding of whole interleaver blocks (block_decoder), with known symbol timing."""
 
 import numpy as np
+import pmt
 from gnuradio import blocks, gr, gr_unittest
 
 from qa_long_interleaving import frame_info_tag, lora_sdr
@@ -13,6 +14,7 @@ from qa_long_interleaving import frame_info_tag, lora_sdr
 LIMITS = ((7, 1, False, -11, 80), (7, 2, False, -11.5, 60), (7, 3, False, -12.5, 90), (7, 4, False, -13, 90), (6, 1, False, -8.5, 75),
           (5, 4, False, -8, 130), (9, 1, True, -17, 70), (9, 4, True, -18.5, 60))
 PARITY = (0b0111, 0b1110, 0b1011, 0b1101)  # data bits in the parity bits of the Hamming encoder
+HEADER_PARITY = (0x8E1, 0x49A, 0x257, 0x12F)  # bits of the first three header nibbles in the last one, the highest bit first
 
 
 def rotate_right(values, n, bits):
@@ -166,8 +168,14 @@ class qa_block_decoding(gr_unittest.TestCase):
                     if not soft_decoding:
                         np.testing.assert_array_equal(out.copy().view(np.uint16).ravel()[8:], sent)
 
-    def _frame(self, payload, sf, cr):
-        """Payload -> data symbols of the first block and of the others (blocks x 4), with a CRC and any header"""
+    def _header(self, pay_len, cr):
+        """Nibbles of the explicit header of a frame with CRC"""
+        info = pay_len << 4 | cr << 1 | 1
+        checksum = [bin(info & mask).count("1") & 1 for mask in (0xF00, *HEADER_PARITY)]
+        return [info >> 8, info >> 4 & 0xF, info & 0xF, checksum[0], int("".join(map(str, checksum[1:])), 2)]
+
+    def _frame(self, payload, sf, cr, header=(0, 0, 0, 0, 0)):
+        """Payload -> data symbols of the first block and of the others (blocks x 4), with a CRC"""
         whitening, state = [], 0xFF
         for _ in payload:
             whitening.append(state)
@@ -179,7 +187,7 @@ class qa_block_decoding(gr_unittest.TestCase):
                 crc = (crc << 1 ^ (0x1021 if crc & 0x8000 else 0)) & 0xFFFF
         crc ^= payload[-1] | (payload[-2] << 8 if len(payload) > 1 else 0)
         data = [a ^ b for a, b in zip(payload, whitening)] + [crc & 0xFF, crc >> 8]
-        nibbles = [0] * 5 + [n for byte in data for n in (byte & 0xF, byte >> 4)]
+        nibbles = list(header) + [n for byte in data for n in (byte & 0xF, byte >> 4)]
         nibbles += [0] * (-(len(nibbles) - (sf - 2)) % sf)
         bits = np.array(nibbles)[:, None] >> np.arange(4) & 1  # bit i of nibble c is bit c of symbol i
         first, rest = bits[:sf - 2], bits[sf - 2:].reshape(-1, sf, 4)
@@ -200,16 +208,17 @@ class qa_block_decoding(gr_unittest.TestCase):
         nibbles = np.array(sink.data())[sf - 2:].reshape(-1, sf)
         return ((nibbles[:, :, None] >> np.arange(4) & 1) << np.arange(sf)[None, :, None]).sum(axis=1)
 
-    def _add_other_blocks(self, samples, sent, cr, others, rng):
+    def _add_other_blocks(self, samples, sent, cr, others, rng, sf=7, noise=0.05):
         """Add other valid blocks, given by their data symbols and amplitude, where they differ from the sent ones.
         They alternate between a bit stronger and a bit weaker: a block with the best value in every symbol is taken
-        without looking for others."""
+        without looking for others. In the metrics, a difference counts more at a higher spreading factor."""
+        change = 0.03 * 2 ** ((7 - sf) / 2)
         for data, amplitude in others:
-            values = encode(data, cr, 7)
-            different = np.flatnonzero(values != encode(sent, cr, 7))
-            amplitudes = amplitude * np.where(np.arange(len(different)) % 2, 0.97, 1.03)
-            samples[different] += amplitudes[:, None] * self._modulate(values, 7, False)[different]
-        return samples + 0.05 * (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape))
+            values = encode(data, cr, sf)
+            different = np.flatnonzero(values != encode(sent, cr, sf))
+            amplitudes = amplitude * np.where(np.arange(len(different)) % 2, 1 - change, 1 + change)
+            samples[different] += amplitudes[:, None] * self._modulate(values, sf, False)[different]
+        return samples + noise * (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape))
 
     def test_008_second_attempt_with_the_crc(self):
         """In one block of the frame, another valid block is a little stronger than the sent one. The CRC finds it."""
@@ -251,6 +260,50 @@ class qa_block_decoding(gr_unittest.TestCase):
                     first, sent = self._frame(rng.integers(0, 256, pay_len).tolist(), sf, cr)
                     samples = self._modulate(encode(sent, cr, sf), sf, False)
                     np.testing.assert_array_equal(self._decode_frame(first, samples, sf, cr, pay_len), sent)
+
+    def _other_block(self, sent, sf, cr, rng):
+        """One data symbol of a block changed, but without two values next to each other in any symbol. The receiver leaves
+        out the bins next to the peak when it estimates the noise."""
+        while True:
+            other = sent.copy()
+            other[rng.integers(4)] ^= rng.integers(1, 1 << sf)
+            distance = np.abs(encode(other[None], cr, sf) - encode(sent[None], cr, sf))
+            if not np.any(np.isin(distance, (1, (1 << sf) - 1))):
+                return other
+
+    def test_011_mark_of_corrected_frames(self):
+        """The frame_info tag after crc_verif tells which frames had a wrong CRC before the second attempt."""
+        rng = np.random.default_rng(11)
+        # Number of blocks where another one is a little stronger: only one can be replaced. The frames next to a
+        # corrected one aren't marked.
+        n_wrong = 0, 1, 1, 0, 2, 1, 0
+        for sf in 7, 8, 9, 10:  # the payload in the second block starts at another nibble each time
+            for cr in 1, 4:
+                samples, tags, expected, offset = [], [], [], 0
+                for i, n in enumerate(n_wrong):
+                    payload = rng.integers(0, 256, 25 + i).tolist()
+                    first, sent = self._frame(payload, sf, cr, self._header(len(payload), cr))
+                    other = sent.copy()
+                    for block in range(n):
+                        other[block] = self._other_block(sent[block], sf, cr, rng)
+                    symbols = self._modulate(encode(sent, cr, sf), sf, False)
+                    symbols = self._add_other_blocks(symbols, sent, cr, [(other, 1 + 0.01 * 2 ** ((7 - sf) / 2))], rng, sf, 0.01)
+                    head = self._modulate(encode(first, 4, sf - 2), sf, True)
+                    tags += [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=False),
+                             frame_info_tag(offset + (8 << sf), is_header=False, err=0, cr=cr, pay_len=len(payload), crc=1,
+                                            symb_numb=8 + len(symbols), ldro=False)]
+                    samples += [head.ravel(), symbols.ravel()]
+                    offset += head.size + symbols.size
+                    expected.append((len(payload), n < 2, n == 1))
+                src = blocks.vector_source_c(np.concatenate(samples).astype(np.complex64), False, 1, tags)
+                sink, tb = blocks.vector_sink_b(), gr.top_block()
+                tb.connect(src, lora_sdr.fft_demod(True, True), lora_sdr.gray_mapping(True), lora_sdr.deinterleaver(True),
+                           lora_sdr.hamming_dec(True), lora_sdr.header_decoder(False, cr, 0, True, 0, False),
+                           lora_sdr.dewhitening(), lora_sdr.crc_verif(0, False), sink)
+                tb.run()
+                info = [pmt.to_python(tag.value) for tag in sink.tags()]
+                with self.subTest(sf=sf, cr=cr):
+                    self.assertEqual([(i["pay_len"], i["crc_valid"], i["crc_corrected"]) for i in info], expected)
 
 
 if __name__ == "__main__":

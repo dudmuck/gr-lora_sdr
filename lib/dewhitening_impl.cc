@@ -115,6 +115,10 @@ namespace gr
                 std::cout << (char)(int)dewhitened[i] << "    0x" << std::hex << (int)dewhitened[i] << std::dec << std::endl;
             }
 #endif
+            // This tag can be on any nibble, frame_info is on the first one of the frame
+            get_tags_in_window(tags, 0, 0, dewhitened.size() * 2, pmt::string_to_symbol("crc_corrected"));
+            for (const tag_t &tag : tags)
+                add_item_tag(0, nitems_written(0) + (tag.offset - nitems_read(0)) / 2, tag.key, tag.value);
             consume_each(dewhitened.size() * 2); //ninput_items[0]/2*2);
             noutput_items = dewhitened.size();
             memcpy(out, &dewhitened[0], noutput_items * sizeof(uint8_t));
