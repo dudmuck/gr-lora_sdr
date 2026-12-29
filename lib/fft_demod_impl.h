@@ -8,6 +8,7 @@
 //#define GRLORA_LLR_MEASUREMENTS_SAVE
 
 #include <gnuradio/lora_sdr/fft_demod.h>
+#include <array>
 #include <cstdlib>
 #include <iostream>
 #include <fstream>
@@ -48,12 +49,20 @@ namespace gr {
       std::vector<gr_complex> m_dechirped; ///< Dechirped symbol
       std::vector<gr_complex> m_fft;       ///< Result of the FFT
       std::vector<float> m_fft_mag_sq;     ///< Magnitude squared of m_fft
+      std::vector<gr_complex> m_half_chip; ///< Phase between two bins after a shift by half a chip, for each value at reduced rate
       std::unique_ptr<kiss_fft_state, decltype(&std::free)> m_fft_plan{nullptr, &std::free}; ///< for m_samples_per_symbol
 
       std::vector<uint16_t> output;   ///< Stores the value to be outputted once a full bloc has been received
       std::vector< std::vector<LLR> > LLRs_block; ///< Stores the LLRs to be outputted once a full bloc has been received
       std::vector< std::vector<float> > m_metrics_block; ///< Stores the metrics of all symbol values until a full bloc has been received, see block_decoder
-      std::vector<float> m_noise_block; ///< Noise amplitude in the symbols of m_metrics_block
+      std::vector<float> m_noise_block; ///< Noise amplitude in the symbols of the block
+      std::vector<float> m_peak_block; ///< Highest metric in the symbols of the block
+
+      /// At reduced rate, a symbol can be anywhere between the first and the last of its four bins: steps of half a
+      /// bin for an offset in frequency, and the three offsets between two bins also for one in time
+      static constexpr int N_FREQ_OFFSETS = 7, N_OFFSETS = N_FREQ_OFFSETS + 3;
+      /// Used instead of m_metrics_block at reduced rate: metrics for each offset [offset][symbol][value]
+      std::array<std::vector<std::vector<float>>, N_OFFSETS> m_offset_metrics;
       block_decoder m_block_decoder;   ///< Decodes the blocks when soft decoding
       bool is_header;                  ///< Indicate that the first block hasn't been fully received
       uint32_t block_size;            ///< The number of lora symbol in one block
@@ -121,16 +130,19 @@ namespace gr {
       std::vector<LLR> get_LLRs(const gr_complex *samples);
 
       /**
-       *  \brief  Add a symbol to m_metrics_block and m_noise_block. The metric of a value is the magnitude of its FFT
-       *  bin, relative to the noise in this symbol.
+       *  \brief  Add a symbol to the block. The metric of a value is the magnitude of its FFT bin, relative to the
+       *  noise in this symbol. At reduced rate, there is one metric for each offset.
        */
       void add_metrics(const gr_complex *samples);
 
       /**
-       *  \brief  Decode the block in m_metrics_block and clear it. The output has the format of get_LLRs(), but
-       *  contains the decision, +1 or -1 for every bit. The Hamming decoder doesn't change it, all code words are valid.
+       *  \brief  Decode the block and clear it. The output has the format of get_LLRs(), but contains the decision,
+       *  +1 or -1 for every bit. The Hamming decoder doesn't change it, all code words are valid.
        */
       std::vector< std::vector<LLR> > decode_block();
+
+      /// Forget the symbols of the block
+      void clear_block();
 
      public:
       fft_demod_impl( bool soft_decoding, bool max_log_approx);

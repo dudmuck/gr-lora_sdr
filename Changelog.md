@@ -7,6 +7,7 @@
     - Verified in both directions with an LR2021 from 203 to 1000 kHz, see the README
 - Soft decoding now decodes each block of 4 + CR symbols as a whole at coding rates 4/5 to 4/8, including the first block with the header. Before, every codeword was decoded on its own, from the bits of the symbols
     - Recordings of a signal generator and an LR2021 at 125 kHz and 4/5 have 10% packet loss at a 0.5 to 0.7 dB lower level (SF7 and SF12)
+    - With low datarate optimisation, and in the first block, a value can be in any of four bins. All symbols of a block are now decoded with the same offset, in steps of half a bin, instead of the highest of the four bins in each symbol. SF11 and SF12 at 125 kHz have 10% packet loss at a further 0.6 to 0.7 dB lower level, and gain more when the carrier or the clock drifts
     - At these coding rates, the soft output of _fft\_demod_ is now the decision for every bit (+1 or -1) instead of a log-likelihood ratio. Long interleaving and 4/4 are unchanged
 - _frame\_sync_ also looks for a preamble in the middle between two bins. Weak frames with such a frequency and time offset were often missed: at SF7 and -10 dB, 92% are now received instead of 79%.
 - _frame\_sync_ needs less CPU time to look for preambles, also with the additional search between the bins. In noise at 125 kHz and 4 samples per chip, a receiver takes 4.3 ms per second of signal at SF5 instead of 16 ms, 1.5 ms at SF7 instead of 5.7 ms, and 1.2 ms at SF12 instead of 2.3 ms
