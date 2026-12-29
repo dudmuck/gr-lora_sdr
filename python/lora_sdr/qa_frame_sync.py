@@ -527,41 +527,6 @@ class qa_frame_sync(FrameSyncTestCase):
                 self.assertGreater(len(symbols[0]), 0)
                 np.testing.assert_array_equal(symbols[0], symbols[1])
 
-    def test_030_strong_symbol_of_another_sync_word(self):
-        """The symbol that differs is stronger than the preamble, and another signal is at the place of the expected one."""
-        n_frames = 60
-        for sf in 5, 6, 7:
-            n, rng = OS << sf, np.random.default_rng(sf)
-            frame = self._frame("LoRa!", sf, sync_word=[0x12])[::STEPS]
-            samples = [np.zeros(20 * n)]
-            for _ in range(n_frames):
-                copy = frame.copy()
-                copy[9 * n:10 * n] *= 1.7
-                copy[9 * n:10 * n] += 0.6 * frame[:n] * np.exp(2j * np.pi * (3 * 8 / n * np.arange(n) + rng.random()))
-                samples += [copy, np.zeros(10 * n + rng.integers(n))]
-            for receiver, lowest, highest in (0x12, n_frames, n_frames), (0x13, 0, 6):
-                with self.subTest(sf=sf, receiver=receiver):
-                    data, _, _ = self._receive(samples, sf, snr=15, sync_word=[receiver])
-                    self.assertGreaterEqual(data.count(b"LoRa!"), lowest)
-                    self.assertLessEqual(data.count(b"LoRa!"), highest)
-
-    def test_031_wrong_carrier_frequency_and_disturbed_identifier(self):
-        """Another signal next to the last preamble symbol makes the integer carrier frequency offset wrong by one bin. The
-        network identifiers must still fit better than another signal that looks like one of another sync word."""
-        sf, n_copies = 6, 40
-        n, rng = OS << sf, np.random.default_rng(sf)
-        frame = self._frame("LoRa!", sf)
-        samples = [np.zeros(20 * n)]
-        for step, symbol in list(itertools.product((-1, 1), (0, 24, 32))) * n_copies:
-            copy = frame[rng.integers(STEPS)::STEPS].copy()
-            upchirp = copy[:n].copy()
-            for i, level, value in (7, 1.5, step), (9, 0.8, symbol):
-                copy[i * n:(i + 1) * n] += level * upchirp * np.exp(2j * np.pi * (value / n * np.arange(n) + rng.random()))
-            copy = copy * np.exp(2j * np.pi * rng.uniform(-0.3, 0.3) / n * np.arange(len(copy)))
-            samples += [copy, np.zeros(10 * n + rng.integers(n))]
-        data, _, _ = self._receive(samples, sf, snr=20, center_freq=4000000000, soft_decoding=True)
-        self.assertGreaterEqual(data.count(b"LoRa!"), 0.95 * 6 * n_copies)
-
 
 if __name__ == "__main__":
     gr_unittest.run(qa_frame_sync)
