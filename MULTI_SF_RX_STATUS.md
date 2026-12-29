@@ -2,19 +2,19 @@
 
 **Snapshot date** — 2026-12-29
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. This is not tested live yet.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: from the recording of the last live test, 1,912 instead of 1,864 of 2,575 packets arrive. The last two changes are not tested live yet.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `871e60d` | 115/115 | was at `30358cd`, without `a6cf683` |
-| `better-sync` (fixed SF) | `b20b055` | 103/103 | was at `07e1d72`, without `dbad96d` |
+| `multi-sf-better-sync` | `79cfb63` | 117/117 | was at `d6c5959`, without `79cfb63` |
+| `better-sync` (fixed SF) | `5f7d1b6` | 105/105 | was at `b20b055`, without `55be9de` |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
-| `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is the same |
+| `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is at `86ffac6`, which only corrects a test |
 
-Remote tips were checked with `git ls-remote` on 2026-12-29 at 05:57, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-29 at 09:41, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -72,6 +72,7 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `277012b` | Merge of `better-sync` with `e87b64e`: second attempt when the CRC is wrong, see [below](#second-attempt-after-a-wrong-crc-277012b). Needs `soft_decoding=True`. |
 | `3d7f0a4` | Merge of `better-sync` with `a29aa4f`: `crc_corrected` in the `frame_info` tag and the `pdu` message marks packets of the second attempt, see [below](#mark-for-corrected-packets-3d7f0a4). Reception is identical. |
 | `a6cf683` | Merge of `better-sync` with `dbad96d`: the check of the sync word allows for a wrong carrier offset, see [below](#sync-word-check-with-a-wrong-carrier-offset-a6cf683). |
+| `79cfb63` | Merge of `better-sync` with `55be9de`: the second attempt chooses the new block by its probability, see [below](#choice-by-probability-in-the-second-attempt-79cfb63). |
 
 ## Full receiver (`277012b`)
 
@@ -91,7 +92,7 @@ Both versions got the same signals, with soft decoding and the channel filter. T
 | Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 12 |
 | CPU load at 125 kHz, noise / traffic, in % of one core | 8 / 12 | 2 / 7 |
 
-With `a6cf683`, 31,460 packets of the simulated overlaps arrive and 4 foreign ones get through. The other rows were not all measured again, see [below](#sync-word-check-with-a-wrong-carrier-offset-a6cf683).
+With `79cfb63`, 31,558 packets of the simulated overlaps arrive, and 4 foreign ones get through. 3 incorrect payloads pass the CRC in the sensitivity runs and 12 in the overlap runs. The other rows were not all measured again, see below for [the sync word check](#sync-word-check-with-a-wrong-carrier-offset-a6cf683) and [the second attempt](#choice-by-probability-in-the-second-attempt-79cfb63).
 
 Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.2 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed on the fast cores. At the pace of a radio and on all cores, it was about 22% in noise and 37% with traffic (`2ac8490`), mainly because the CPU runs at a lower clock then, see [below](#cpu-load-at-the-pace-of-a-radio).
 
@@ -108,7 +109,7 @@ On 2026-12-27, an LR2021 sent through cable and a step attenuator to a LimeSDR, 
 | Weak packets, coding rate 4/5, three levels per SF, of 1,620 | 672 | 1,059 |
 | Real noise for 97 seconds, frames | not run | 0 |
 
-`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live. With the later phase check (`1c148ce`), 1,078 of them arrive, with the common offset (`0ad21f9`) 1,102, and with the second attempt (`277012b`) 1,226.
+`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live. With the later phase check (`1c148ce`), 1,078 of them arrive, with the common offset (`0ad21f9`) 1,102, with the second attempt (`277012b`) 1,226, and with its later rule (`79cfb63`) 1,242.
 
 - **Gain near the limit:** 1.0 dB on average (95% confidence ±0.1 dB). The simulation shows less, 0.4 to 0.6 dB, but it mixes all coding rates. With 4/5 only, earlier tests with a fixed SF also showed about 1 dB. SF5 was too weak for a good comparison, because the attenuator stayed at 40 dB or more.
 - **CPU load:** 24% of a core at 125 kHz and 89% at 1 MHz, with packets on air about half and a tenth of the time.
@@ -135,7 +136,7 @@ On 2026-12-27, an LR1110 and an LR2021 sent at the same time through a splitter 
 - **500 kHz bandwidth, 2 MS/s:** all 220 weaker and 4,949 stronger packets arrived in four pairs below the limits. The LR1110 can't use 1 MHz at 915 MHz.
 - **1 MHz without pauses:** all 4,514 packets of the LR2021 alone arrived. The load was 119% of a core, including tuning to the channel and recording.
 - **Foreign packets:** receivers with six other sync words accepted 9 of 7,440 weaker packets, compared with 2 for `multi-sf-rx`, and none of the stronger ones.
-- **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted. With the common offset (`0ad21f9`), 1,015 weaker packets arrive, and with the second attempt (`277012b`) 1,046. The rest is the same.
+- **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted. With the common offset (`0ad21f9`), 1,015 weaker packets arrive, with the second attempt (`277012b`) 1,046, and with its later rule (`79cfb63`) 1,039. The rest is the same.
 
 ### Short repeat with a later version (`2ac8490`)
 
@@ -211,7 +212,7 @@ On 2026-12-28, the LR2021 sent weak packets through the splitter and the attenua
 | SF12 under SF7, 23.3 to 25.4 dB stronger | 120 | 83 | 100 |
 
 - **Gain:** 0.66 dB with weak packets (95% confidence 0.53 to 0.82 dB), 0.79 dB at SF11 and 0.54 dB at SF12. Only one packet, during an overlap, arrived with `afd672a` but not with `0ad21f9`.
-- **With the second attempt (`277012b`):** 509 of the 660 packets in the table arrive from the recording, compared with 480 with `0ad21f9`.
+- **With the second attempt (`277012b`):** 509 of the 660 packets in the table arrive from the recording, compared with 480 with `0ad21f9`. With its later rule (`79cfb63`), it is 525.
 - **Stronger packets:** all 3,715 arrived with both versions. No samples were lost, and the load was 21 to 28% of a core.
 - **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps.
 - **Wrong payloads with a valid CRC:** one with each version, wrong in the last byte only, see [below](#wrong-payloads-with-a-valid-crc).
@@ -234,7 +235,8 @@ In the evening of 2026-12-28, the same setup was used again, at 125 kHz and with
 - **Wrong payloads with a valid CRC:** 5, compared with 2 with `babb7c1` and 6 with `multi-sf-rx`. The three additional ones are wrong in the last two bytes only, see [below](#wrong-payloads-with-a-valid-crc).
 - **Delay:** packets of the second attempt come out as soon after their end as the others.
 - **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps.
-- **Receiver for one SF:** `lora_rx` of `better-sync` gets exactly the same weak packets from the recording when it has the same channel filter.
+- **Receiver for one SF:** `lora_rx` of `better-sync` with `e87b64e` gets exactly the same weak packets from the recording when it has the same channel filter.
+- **With the later rule (`79cfb63`):** 1,912 of the 2,575 packets arrive from the recording, and 4 wrong payloads have a valid CRC.
 
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
@@ -373,7 +375,7 @@ The carrier and the clock drift slowly, so all symbols of a block have about the
 
 ## Second attempt after a wrong CRC (`277012b`)
 
-Near the sensitivity limit, usually only one block of a damaged payload is wrong, and the right one had almost the same metric. With soft decoding, `fft_demod` now holds the payload blocks of a packet with CRC until its end. If the CRC is wrong, `crc_correction` in [crc_correction.cc](lib/crc_correction.cc) replaces one block by one of its 16 best candidates, if the CRC fits then. The change is `e87b64e` on `better-sync`.
+Near the sensitivity limit, usually only one block of a damaged payload is wrong, and the right one had almost the same metric. With soft decoding, `fft_demod` now holds the payload blocks of a packet with CRC until its end. If the CRC is wrong, `crc_correction` in [crc_correction.cc](lib/crc_correction.cc) replaces one block by one of its 16 best candidates, if the CRC fits then. The change is `e87b64e` on `better-sync`. Since `79cfb63`, it chooses the block [in another way](#choice-by-probability-in-the-second-attempt-79cfb63).
 
 | Same signals before and after | Sent | `babb7c1` | `277012b` | Wrong payload with a valid CRC |
 |---|---:|---:|---:|---:|
@@ -387,7 +389,7 @@ Near the sensitivity limit, usually only one block of a damaged payload is wrong
 - **Where the gain is:** mostly below the level for 90% reception, which hardly changes in this simulation because it mixes all coding rates. For one SF at 4/5, the level for 10% loss improves by 0.3 to 0.5 dB (SF7 to SF12), at 4/6 by 0.4 dB, and at 4/7 and 4/8 by less than 0.1 dB. SF5 gains most in the live recording, 58 instead of 25 of 300.
 - **Nothing lost:** each recording and each simulated level has at least as many right packets as before. Stronger packets, foreign packets and noise give the same results.
 - **More wrong payloads:** every attempt is another chance for a wrong payload to pass the CRC. In the simulations, there are 13 more for 2,434 more right packets. Nearly all of them are wrong in the last two bytes only, see [below](#wrong-payloads-with-a-valid-crc).
-- **Rules against that:** nothing is replaced when there are as many close candidates as in noise, or when a second one that fits is about equally good. At the end of a packet, the list of candidates must also be long enough to see such a second one.
+- **Rules against that, until `79cfb63`:** nothing is replaced when there are as many close candidates as in noise, or when a second one that fits is about equally good. At the end of a packet, the list of candidates must also be long enough to see such a second one.
 - **CPU load:** 7.3 → 6.9% at 125 kHz and 59 → 55% at 1 MHz, traffic from a file. The payload is now passed on in one piece, so the blocks after `fft_demod` wake up less often. The attempts themselves take no measurable time.
 - **Unchanged:** hard decoding, packets without a CRC, 4/4 and long interleaving.
 - **Limit:** only one block can be replaced.
@@ -395,6 +397,35 @@ Near the sensitivity limit, usually only one block of a damaged payload is wrong
 - **Live test:** 0.33 dB better with weak packets at coding rate 4/5, see [above](#live-test-of-the-second-attempt-277012b).
 - **Earlier experiment:** a version tried offline at `546430a` replaced single Hamming codewords at the eight least-confident payload positions. It recovered 67 more packets from 600 CRC failures, but also accepted one wrong one. Replacing whole blocks and rejecting unclear cases gives a better ratio. Keep checking every change against the exact transmitted bytes, on held-out signals.
 - **Tests:** 008 to 010 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py) and 010 in [qa_weak_frames.py](python/lora_sdr/qa_weak_frames.py).
+
+## Choice by probability in the second attempt (`79cfb63`)
+
+Several blocks can make the CRC fit: by accident, as many are tried, or because the CRC doesn't cover the last two bytes of the payload. The first rule had fixed limits for this and a list of 16 candidates per block, which often didn't contain the right one. Now `crc_correction::correct()` in [crc_correction.cc](lib/crc_correction.cc) estimates how likely each candidate is:
+
+- **Weight:** a candidate has the weight exp(−5 · distance), with the distance of its metric to the one of the best block.
+- **Decision:** the most likely candidate that makes the CRC fit is taken if it has at least 99.5% of the total weight. The total is the weight of all candidates that fit, plus the share of all possible packets that would fit by accident (1 in 65,536).
+- **Noise and destroyed packets:** many blocks are about equally likely there, so that share is high, and nothing is replaced.
+- **Candidates:** up to 256 per block, from a search with more values than before. It only runs when the CRC is wrong. For this, the metrics of all blocks are kept until the end of the packet, up to about 17 MB for 255 bytes at SF12.
+
+The change is `55be9de` on `better-sync`. The rule was chosen on one half of 1.4 million simulated packets for one SF, with random contents and lengths, and checked on the other half. There, the second attempt recovers 58,444 instead of 53,490 packets of 678,500, with 63 instead of 116 wrong payloads.
+
+| Same signals before and after | Sent | `a6cf683` | `79cfb63` | Wrong payload with a valid CRC |
+|---|---:|---:|---:|---:|
+| Simulated in noise | 15,120 | 11,975 | 12,013 | 5 → 3 |
+| Simulated under a stronger packet of another SF | 41,160 | 31,460 | 31,558 | 12 → 12 |
+| Simulated, all eight SFs at random times | 128,597 | 92,817 | 92,855 | 19 → 17 |
+| Recording of the weak live packets | 1,620 | 1,227 | 1,242 | 1 → 1 |
+| Recording of the live overlaps, weaker packets | 1,240 | 1,046 | 1,039 | 0 → 0 |
+| Recording of the live test at SF11 and SF12 | 660 | 509 | 525 | 2 → 1 |
+| Recording of the live test of the second attempt | 2,575 | 1,864 | 1,912 | 5 → 4 |
+
+- **Not better everywhere:** the new rule is more careful in some cases, so each larger set of signals also has packets that only the first one recovers. In the live overlaps, there are more of them (10) than new ones (3).
+- **Unchanged:** the number of decoded frames, stronger packets, foreign packets and noise.
+- **CPU load:** for recordings from a file, 3.5% of a core with weak packets, as before, and 6.2 instead of 6.0% with overlaps. One packet with a wrong CRC takes at most 17 ms at SF5 to SF9, and 89 ms at SF12 with 255 bytes at 4/8. It lasts 14 s then.
+- **Setting:** `MIN_PROBABILITY` is a trade-off. In the simulations for one SF, both halves together, 99% gives 5% more recovered packets than 99.5% and 176 instead of 130 wrong payloads, 99.8% gives 9% fewer and 90. The slope of 5 hardly matters: 4 to 7 give similar results.
+- **Wrong payloads that remain:** most have a valid CRC already without a second attempt, 197 of 260 in the second half of these simulations.
+- **Not tested live.**
+- **Tests:** 009, 012 and 013 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py). 012 fails with the first rule, and leaving out the share of accidental fits makes 013 fail.
 
 ## Mark for corrected packets (`3d7f0a4`)
 
@@ -447,7 +478,7 @@ This is a property of LoRa's CRC, not a fault of the receiver. The CRC is calcul
 - **Check:** all 51 wrong payloads of the simulated runs with `2ac8490` and `397c39b` were compared with the sent packets. In 50 of them, only the last two bytes are wrong, mostly by one or two bits. As their CRC was accepted, the received CRC must have the same wrong bits.
 - **The other one:** it has three wrong bytes in the middle, at SF5. That fits chance: a 16-bit CRC misses 1 in 65,536, and 39,590 frames had a wrong CRC.
 - **Frequency:** about 1 for every 800 frames with a wrong CRC, so mainly with very weak or disturbed packets. The differences between these two versions (5 and 8, 9 and 5) are small counts of this effect.
-- **With the second attempt (`277012b`):** more of them pass, 37 instead of 24 of 184,877 simulated packets, while 2,434 more are right. Of the 13 additional ones, 11 are wrong in the last two bytes only.
+- **With the second attempt (`277012b`):** more of them pass, 37 instead of 24 of 184,877 simulated packets, while 2,434 more are right. Of the 13 additional ones, 11 are wrong in the last two bytes only. With the [later rule](#choice-by-probability-in-the-second-attempt-79cfb63) (`79cfb63`), 32 instead of 36 pass, and 174 more are right.
 - **Consequence:** the receiver can't detect this with the CRC alone. Applications that can't accept it need a check of their own in the payload. Packets of the second attempt are wrong more often, and are [marked](#mark-for-corrected-packets-3d7f0a4).
 
 ## Fixed loss at the end of a file
@@ -593,6 +624,8 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/README.txt`, `multi_sf_report/277012b/` | Report rebuild instructions and raw results of both versions |
 | `multi_sf_report/second_attempt/` | `277012b`: comparison before and after the merge, scripts and results. Start with `README.txt` |
 | `multi_sf_report/corrected_mark/` | `3d7f0a4`: replays of the live test with the mark, and the comparison with the packets that only the second attempt recovers. Start with `README.txt` |
+| `multi_sf_report/probability_rule/` | `79cfb63`: comparison before and after the merge, scripts and results. Start with `README.txt` |
+| `tools/sens/analysis/rules/` | `55be9de`: comparison of the rules on the same 1.4 million packets and 67 recordings, tests and loads for one SF. Start with `README.txt` |
 | `tools/sens/analysis/retry/` | `e87b64e`: choice of the rules, simulations with random contents and damaged packets for one SF. Start with `README.txt` |
 | `multi_sf_report/0ad21f9/` | Report and raw results of the version before the second attempt |
 | `multi_sf_report/common_offset/` | `0ad21f9`: comparison before and after the merge, scripts and results. Start with `README.txt` |
