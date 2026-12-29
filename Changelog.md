@@ -22,6 +22,8 @@
     - The preamble comes through a fixed filter around the channel, and the symbols after it through a narrower one around the carrier of the frame. For this, _frame\_sync_ has an optional second input for the signal in front of the fixed filter
     - Compared with the fixed filter alone, recordings of an LR2021 at 125 kHz (SF5 to SF12) have the same packet loss at a 0.13 dB lower level with a carrier offset of 7 kHz, 0.45 dB with 15 kHz and 1.2 dB with 31 kHz
     - The block in front of the receiver then needs no larger output buffer at SF11 and SF12
+    - The new block _channel\_filter_ gives both signals to _frame\_sync_, the filtered one and the one in front of the filter with the same delay. With a filter and a delay side by side, _frame\_sync_ has to wait for both of them, in many small portions, and takes clearly more CPU time at the pace of a radio
+    - It uses the filter of GNU Radio (_gnuradio-filter_)
 - The automatic low datarate optimisation is now also on at SF11 and SF12 for 203.125, 406.25 and 812.5 kHz, as recommended for the LR20xx to be compatible with the SX128x. **Set `ldro_mode` on both sides if the other one runs an earlier version**
 - Use the frame format of SX126x, SX128x, LR11xx and LR20xx at SF5 and SF6: two fine-synchronisation up-chirps after the SFD, and a first block at full rate
     - SF5 and SF6 now work with an explicit header

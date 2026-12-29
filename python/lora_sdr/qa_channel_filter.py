@@ -6,7 +6,7 @@
 
 import numpy as np
 import pmt
-from gnuradio import gr, gr_unittest
+from gnuradio import blocks, gr, gr_unittest
 from gnuradio.filter import firdes
 
 from qa_frame_sync import BW, OS, STEPS, FrameSyncTestCase, lora_sdr
@@ -125,6 +125,51 @@ class qa_channel_filter(FrameSyncTestCase):
     def test_007_no_filter_without_oversampling(self):
         rx = lora_sdr.lora_sdr_lora_rx(bw=BW, samp_rate=BW, channel_filter=True)
         self.assertFalse(hasattr(rx, "channel_filter_0"))
+
+    def _filter(self, samples, taps, n_outputs, tags=(), policy=None):
+        """The outputs of the block channel_filter, and their tags"""
+        tb = gr.top_block()
+        block = lora_sdr.channel_filter(taps)
+        if policy is not None:
+            block.set_tag_propagation_policy(policy)
+        sinks = [blocks.vector_sink_c() for _ in range(n_outputs)]
+        tb.connect(blocks.vector_source_c(samples, False, 1, tags), block)
+        for port, sink in enumerate(sinks):
+            tb.connect((block, port), sink)
+        tb.run()
+        return [np.array(sink.data()) for sink in sinks], [sink.tags() for sink in sinks]
+
+    def test_008_same_delay_of_both_signals(self):
+        rng = np.random.default_rng(1)
+        samples = (rng.standard_normal(50000) + 1j * rng.standard_normal(50000)).astype(np.complex64)
+        for transition in 0.05, 0.2, 1:
+            taps = firdes.low_pass(1, OS, 0.5, transition)
+            for n_outputs in 1, 2:
+                with self.subTest(n_taps=len(taps), n_outputs=n_outputs):
+                    outputs, _ = self._filter(samples, taps, n_outputs)
+                    n = len(outputs[0])
+                    self.assertGreater(n, 49000)
+                    np.testing.assert_allclose(outputs[0], np.convolve(samples, taps)[:n], atol=1e-5)
+                    if n_outputs == 2:
+                        np.testing.assert_array_equal(outputs[1], np.concatenate((np.zeros(len(taps) // 2), samples))[:n])
+
+    def test_009_tags_move_with_the_signal(self):
+        taps = firdes.low_pass(1, OS, 0.5, 0.2)
+        offsets = [0, 1, 8000, 20001]
+        tags = []
+        for offset in offsets:
+            tag = gr.tag_t()
+            tag.offset, tag.key, tag.value = offset, pmt.intern("new_frame"), pmt.from_long(offset)
+            tags.append(tag)
+        _, received = self._filter(np.zeros(30000), taps, 2, tags)
+        self.assertEqual([(tag.offset - len(taps) // 2, pmt.to_long(tag.value)) for tag in received[0]], list(zip(offsets, offsets)))
+        self.assertEqual(len(received[1]), 0)
+        _, received = self._filter(np.zeros(30000), taps, 2, tags, gr.TPP_DONT)
+        self.assertEqual([len(tags) for tags in received], [0, 0])
+
+    def test_010_even_number_of_taps(self):
+        with self.assertRaises(ValueError):
+            lora_sdr.channel_filter([0.25] * 4)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ install(FILES
     crc_verif.h
     dewhitening.h
     gray_demap.h
+    channel_filter.h
     gray_mapping.h
     hamming_dec.h
     hamming_enc.h

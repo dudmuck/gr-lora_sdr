@@ -1,0 +1,40 @@
+id: lora_sdr_channel_filter
+label: Channel filter
+category: '[LoRa_RX]'
+
+parameters:
+-   id: taps
+    label: Taps
+    dtype: real_vector
+    default: firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw)
+
+inputs:
+-   domain: stream
+    dtype: complex
+
+outputs:
+-   domain: stream
+    label: out
+    dtype: complex
+-   domain: stream
+    label: unfiltered
+    dtype: complex
+    optional: 1
+
+templates:
+    imports: |-
+        import gnuradio.lora_sdr as lora_sdr
+        from gnuradio.filter import firdes
+    make: lora_sdr.channel_filter(${taps})
+
+documentation: |-
+    Filter in front of the block Frame sync, with both signals that block can use.
+        Parameters:
+            taps: symmetrical taps of the filter, an odd number of them
+        Input:
+            in: stream of complex samples
+        Output:
+            out: the filtered signal. Tags of the input are only passed on here, with the delay of the signal
+            unfiltered: (Optional) the signal in front of the filter, with the same delay as the filtered one
+
+file_format: 1

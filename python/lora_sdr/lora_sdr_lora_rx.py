@@ -8,7 +8,7 @@
 # Author: Tapparel Joachim  @EPFL,TCL
 # GNU Radio version: 3.10.3.0
 
-from gnuradio import blocks, filter, gr
+from gnuradio import gr
 from gnuradio.filter import firdes
 from gnuradio.fft import window
 import sys
@@ -85,17 +85,12 @@ class lora_sdr_lora_rx(gr.hier_block2):
         if channel_filter and samp_rate > bw:
             # A wide transition loses less of the signal than a steep one when the carrier is off
             taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw)
-            delay = (len(taps) - 1) // 2
-            self.channel_filter_0 = filter.fft_filter_ccf(1, taps)
-            self.channel_filter_0.declare_sample_delay(delay)
-            self.blocks_delay_0 = blocks.delay(gr.sizeof_gr_complex, delay)
-            self.blocks_delay_0.set_tag_propagation_policy(gr.TPP_DONT)
-            # frame_sync needs a whole symbol at a time, and a new_frame tag can select any spreading factor. The port is
-            # needed: without it, the call has no effect on a block with any number of outputs.
-            for block in self.channel_filter_0, self.blocks_delay_0:
-                block.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << 12) + 2))
-            self.connect((self, 0), (self.channel_filter_0, 0), (self.lora_sdr_frame_sync_0, 0))
-            self.connect((self, 0), (self.blocks_delay_0, 0), (self.lora_sdr_frame_sync_0, 1))
+            self.channel_filter_0 = lora_sdr.channel_filter(taps)
+            self.connect((self, 0), (self.channel_filter_0, 0))
+            for port in 0, 1:
+                # frame_sync needs a whole symbol at a time, and a new_frame tag can select any spreading factor
+                self.channel_filter_0.set_min_output_buffer(port, 2 * int(samp_rate / bw) * ((1 << 12) + 2))
+                self.connect((self.channel_filter_0, port), (self.lora_sdr_frame_sync_0, port))
         else:
             self.connect((self, 0), (self.lora_sdr_frame_sync_0, 0))
 
