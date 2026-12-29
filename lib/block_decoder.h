@@ -24,6 +24,9 @@ namespace gr {
     class block_decoder
     {
     public:
+      /// For every symbol of a block (4 + cr), the metric of all its values
+      typedef std::vector<std::vector<float>> block_metrics;
+
       /// A valid block
       struct candidate {
         float metric;
@@ -33,17 +36,24 @@ namespace gr {
       block_decoder();
 
       /**
+       *  \brief  Find the best block
+       *
        *  \param  metrics
        *          For every symbol of the block (4 + cr), the metric of all 2^n_bits values. The value is the Gray
        *          mapped symbol, rotated with rotate(). Higher is more likely, and the metrics of a block are added.
        *  \param  cr
        *          Coding rate, 1 to 4
-       *  \param  max_blocks
-       *          Length of the list, at least 1
-       *  \return The best blocks in descending order of their metric. When the best values of all symbols fit
-       *  together, there is no search and only this block is returned.
        */
-      std::vector<candidate> decode(const std::vector<std::vector<float>> &metrics, int cr, size_t max_blocks) const;
+      candidate decode(const block_metrics &metrics, int cr) const;
+
+      /**
+       *  \brief  Find the best blocks with a metric above least_metric, in descending order. This tries more values
+       *  than decode().
+       *
+       *  \param  max_blocks
+       *          Length of the list
+       */
+      std::vector<candidate> list(const block_metrics &metrics, int cr, size_t max_blocks, float least_metric) const;
 
       /// Rotate the n_bits bits of a Gray mapped symbol, so that bit c belongs to code word c in every symbol
       static uint32_t rotate(uint32_t value, uint32_t symb_idx, uint32_t n_bits)
@@ -59,6 +69,9 @@ namespace gr {
         std::array<uint8_t, 8> sum;  ///< which of them (bit mask) add up to each symbol of the block
       };
       std::array<std::vector<info_set>, 4> m_info_sets; ///< for CR 1 to 4
+
+      /// n_best: values that are tried when one, two or three of four symbols don't have their best value
+      std::vector<candidate> search(const block_metrics &metrics, int cr, const int (&n_best)[3], size_t max_blocks, float least_metric) const;
 
       /// Data symbols (bit mask) that add up to symbol j of a block, as in the Hamming encoder
       static uint8_t generator(int cr, int j);

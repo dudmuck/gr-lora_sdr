@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <utility>
 
 namespace gr {
@@ -10,6 +9,7 @@ namespace gr {
 
         // Best values tried when one, two or three of the four symbols don't have their best value
         static const int N_BEST[3] = {8, 4, 2};
+        static const int N_BEST_LIST[3] = {32, 8, 4};  // for list()
 
         uint8_t block_decoder::generator(int cr, int j) {
             static const uint8_t parity[4] = {0b0111, 0b1110, 0b1011, 0b1101};
@@ -64,34 +64,61 @@ namespace gr {
             }
         }
 
-        std::vector<block_decoder::candidate> block_decoder::decode(const std::vector<std::vector<float>> &metrics, int cr, size_t max_blocks) const {
+        block_decoder::candidate block_decoder::decode(const block_metrics &metrics, int cr) const {
+            return std::move(search(metrics, cr, N_BEST, 1, -std::numeric_limits<float>::infinity())[0]);
+        }
+
+        std::vector<block_decoder::candidate> block_decoder::list(const block_metrics &metrics, int cr, size_t max_blocks, float least_metric) const {
+            return search(metrics, cr, N_BEST_LIST, max_blocks, least_metric);
+        }
+
+        std::vector<block_decoder::candidate> block_decoder::search(const block_metrics &metrics, int cr, const int (&n_best)[3], size_t max_blocks, float least_metric) const {
             const int n = 4 + cr;
-            const int n_values = metrics[0].size();
-            const int n_best = std::min(N_BEST[0], n_values);
+            const uint32_t n_values = metrics[0].size();
+
+            // No block has a higher metric than the best values of all symbols together. Another value costs its
+            // distance to the best one, so those too far away for least_metric are left out.
+            std::array<float, 8> highest;
+            float limit = 0;
+            for (int j = 0; j < n; j++) {
+                highest[j] = *std::max_element(metrics[j].begin(), metrics[j].end());
+                limit += highest[j];
+            }
+            limit += 1e-3f;  // rounding
+            if (limit <= least_metric)
+                return {};
 
             // The best values of every symbol, in descending order
-            std::vector<std::array<uint32_t, 8>> best_values(n);
-            std::vector<uint32_t> order(n_values);
+            struct value {
+                uint32_t value;
+                float loss;
+            };
+            std::array<std::vector<value>, 8> best_values;
             for (int j = 0; j < n; j++) {
-                const std::vector<float> &m = metrics[j];
-                std::iota(order.begin(), order.end(), 0);
-                std::partial_sort(order.begin(), order.begin() + n_best, order.end(),
-                                  [&m](uint32_t a, uint32_t b) { return m[a] > m[b]; });
-                std::copy_n(order.begin(), n_best, best_values[j].begin());
+                std::vector<value> &v = best_values[j];
+                for (uint32_t i = 0; i < n_values; i++)
+                    if (limit - (highest[j] - metrics[j][i]) > least_metric)
+                        v.push_back({i, highest[j] - metrics[j][i]});
+                const size_t size = std::min<size_t>(n_best[0], v.size());
+                std::partial_sort(v.begin(), v.begin() + size, v.end(), [](const value &a, const value &b) { return a.loss < b.loss; });
+                v.resize(size);
             }
 
             std::vector<uint32_t> block(n);
             std::vector<candidate> best;
-            best.reserve(max_blocks + 1);
-            float least_metric = -std::numeric_limits<float>::infinity();  // needed to get into the list
 
             // Complete the block from four symbols, given by the rank of their value, and keep it if it is one of the best
             auto try_block = [&](const info_set &set, const std::array<int, 4> &rank) {
+                float loss = 0;
+                for (int i = 0; i < 4; i++)
+                    loss += best_values[set.symb[i]][rank[i]].loss;
+                if (limit - loss <= least_metric)
+                    return;
                 std::array<uint32_t, 16> sums;
                 sums[0] = 0;
                 for (int i = 0; i < 4; i++)
                     for (int s = 0; s < (1 << i); s++)
-                        sums[(1 << i) + s] = sums[s] ^ best_values[set.symb[i]][rank[i]];
+                        sums[(1 << i) + s] = sums[s] ^ best_values[set.symb[i]][rank[i]].value;
                 float metric = 0;
                 for (int j = 0; j < n; j++) {
                     block[j] = sums[set.sum[j]];
@@ -114,33 +141,38 @@ namespace gr {
             };
 
             // When the best values of all symbols fit together, no other block can be better
-            bool all_best = true;
             try_block(m_info_sets[cr - 1][0], {0, 0, 0, 0});
-            for (int j = 0; j < n; j++)
-                all_best &= best[0].values[j] == best_values[j][0];
-            if (all_best)
-                return best;
+            if (max_blocks == 1) {
+                bool all_best = true;
+                for (int j = 0; j < n; j++)
+                    all_best &= best[0].values[j] == best_values[j][0].value;
+                if (all_best)
+                    return best;
+            }
 
             for (const info_set &set : m_info_sets[cr - 1]) {
                 try_block(set, {0, 0, 0, 0});
                 // one, two or three of the four symbols take another value than their best
                 for (int mask = 1; mask < 15; mask++) {
-                    const int limit = std::min(N_BEST[__builtin_popcount(mask) - 1], n_values);
-                    std::array<int, 4> rank;
-                    for (int i = 0; i < 4; i++)
+                    const int n_tried = n_best[__builtin_popcount(mask) - 1];
+                    std::array<int, 4> rank, end;
+                    bool possible = true;
+                    for (int i = 0; i < 4; i++) {
                         rank[i] = (mask >> i) & 1;
-                    while (true) {
+                        end[i] = std::min<int>(n_tried, best_values[set.symb[i]].size());
+                        possible &= rank[i] < end[i];
+                    }
+                    while (possible) {
                         try_block(set, rank);
                         int i = 0;
                         for (; i < 4; i++) {
                             if (!(mask & (1 << i)))
                                 continue;
-                            if (++rank[i] < limit)
+                            if (++rank[i] < end[i])
                                 break;
                             rank[i] = 1;
                         }
-                        if (i == 4)
-                            break;
+                        possible = i < 4;
                     }
                 }
             }
