@@ -29,8 +29,15 @@ namespace gr {
   namespace lora_sdr {
 
     /*!
-     * \brief <+description of block+>
+     * \brief Detects the preamble of a frame, estimates the carrier, time and clock offsets, and gives out the symbols
+     *        of the frame with one sample per chip
      * \ingroup lora_sdr
+     *
+     * The second input is optional. When the first one comes from a channel filter, this is the signal in front of that
+     * filter, delayed as much as in the filter: samples with the same index belong together. The symbols after the preamble
+     * are then taken from there, through a narrow filter around the carrier of the frame. This receives weaker frames when
+     * the carrier is not in the middle of the channel, where the channel filter cuts off a part of the signal. It needs at
+     * least 2 samples per chip.
      *
      */
     class LORA_SDR_API frame_sync : virtual public gr::block

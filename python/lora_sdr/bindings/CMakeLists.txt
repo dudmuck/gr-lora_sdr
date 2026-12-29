@@ -37,6 +37,7 @@ list(APPEND lora_sdr_python_files
         fft_demod_python.cc
         frame_sync_python.cc
         gray_demap_python.cc
+        channel_filter_python.cc
         gray_mapping_python.cc
         hamming_dec_python.cc
         hamming_enc_python.cc

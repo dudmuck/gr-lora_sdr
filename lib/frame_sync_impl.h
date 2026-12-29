@@ -13,6 +13,7 @@
 #include <volk/volk.h>
 #include <gnuradio/lora_sdr/utilities.h>
 #include "sync_pattern.h"
+#include "centred_filter.h"
 #include <gnuradio/io_signature.h>
 extern "C"
 {
@@ -149,6 +150,7 @@ namespace gr
         std::vector<gr_complex> cfo_frac_correc, upchirps; ///< CFO_frac_correc, and preamble_upchirps
         std::vector<gr_complex> samples; ///< preamble_raw_up up to the detection, and all windows of m_pattern
       } m_pattern_state;               ///< what is needed to continue from the end of the pattern
+      centred_filter m_filter; ///< for the unfiltered input
       bool m_should_log;   ///< indicate that the sync values should be logged
       // Long interleaving with implicit header: the parameters are needed at the start of a frame
       uint8_t m_li_cr = 0;          ///< coding rate, 0 when not used
@@ -410,6 +412,19 @@ namespace gr
           *          The number of samples in the input
           */
       void interpolate_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples) const;
+
+      /**
+          *  \brief  Get the samples of a symbol from the unfiltered input, with m_filter around the carrier of the frame and
+          *          exactly at the time of the symbol
+          *
+          *  \param  symbol
+          *          The output, one sample per chip
+          *  \param  samples
+          *          The unfiltered input, with history() - 1 samples before
+          *  \param  n_samples
+          *          The number of samples in the input
+          */
+      void filter_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples);
       /**
           *  \brief  Position in preamble_raw_up of a window after the coarse synchronisation, 0 being the first one
           */
@@ -473,6 +488,7 @@ namespace gr
 
       // Where all the action really happens
       void forecast(int noutput_items, gr_vector_int &ninput_items_required);
+      bool check_topology(int ninputs, int noutputs);
 
       int general_work(int noutput_items,
                        gr_vector_int &ninput_items,

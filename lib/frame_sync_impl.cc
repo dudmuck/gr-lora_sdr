@@ -29,7 +29,7 @@ namespace gr
          */
         frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
             : gr::block("frame_sync",
-                        gr::io_signature::make(1, 1, sizeof(gr_complex)),
+                        gr::io_signature::make(1, 2, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
         {
             m_state = DETECT;
@@ -74,6 +74,7 @@ namespace gr
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
             m_pattern.configure(m_number_of_bins, m_sync_words);
+            m_filter.configure(m_os_factor);
 
             bin_idx = 0;
             symbol_cnt = 0;
@@ -114,7 +115,17 @@ namespace gr
         }
         void frame_sync_impl::forecast(int noutput_items, gr_vector_int &ninput_items_required)
         {
-            ninput_items_required[0] = (m_os_factor * (m_number_of_bins + 2));
+            ninput_items_required[0] = m_os_factor * (m_number_of_bins + 2) + history() - 1;
+            if (ninput_items_required.size() > 1)
+                ninput_items_required[1] = ninput_items_required[0] + m_filter.length();
+        }
+
+        bool frame_sync_impl::check_topology(int ninputs, int noutputs)
+        {
+            // The filter also needs samples before a symbol, which can begin up to one sample early. GNU Radio has the same
+            // history for both inputs.
+            set_history(ninputs > 1 ? m_filter.length() + 2 : 1);
+            return true;
         }
 
         float frame_sync_impl::estimate_CFO_frac(gr_complex *samples)
@@ -907,6 +918,15 @@ namespace gr
             }
         }
 
+        void frame_sync_impl::filter_symbol(gr_complex *symbol, const gr_complex *samples, int n_samples)
+        {
+            const double position = (int)(m_os_factor / 2) - my_roundf(m_sto_frac * m_os_factor) - sfo_cum * m_os_factor;
+            const double carrier = (double)(m_cfo_int + m_cfo_frac) / m_number_of_bins;
+            m_filter.filter(symbol, m_number_of_bins, samples, 1 - (int)history(), n_samples, position, m_invert_iq ? -carrier : carrier);
+            if (m_invert_iq)
+                volk_32fc_conjugate_32fc(symbol, symbol, m_number_of_bins);
+        }
+
         uint32_t frame_sync_impl::raw_up_index(int window) const
         {
             return m_samples_per_symbol * (m_n_up_req + window) - m_os_factor * k_hat - m_os_factor / 2;
@@ -1051,9 +1071,18 @@ namespace gr
                                           gr_vector_const_void_star &input_items,
                                           gr_vector_void_star &output_items)
         {
-            const gr_complex *in = (const gr_complex *)input_items[0];
+            const int n_before = history() - 1;
+            const gr_complex *in = (const gr_complex *)input_items[0] + n_before;
+            const gr_complex *unfiltered = input_items.size() > 1 ? (const gr_complex *)input_items[1] + n_before : nullptr;
             gr_complex *out = (gr_complex *)output_items[0];
             int items_to_output = 0;
+
+            ninput_items[0] -= n_before;
+            if (unfiltered)
+            { // use only samples that are there in both inputs
+                ninput_items[1] -= n_before;
+                ninput_items[0] = std::min(ninput_items[0], ninput_items[1] - m_filter.length());
+            }
 
             // check if there is enough space in the output buffer
             if ((uint32_t)noutput_items < m_number_of_bins)
@@ -1446,6 +1475,7 @@ namespace gr
                                         off_by_one_id = net_id_off != 0;
                                     items_to_consume = -m_os_factor * net_id_off;
                                     // the first symbol was mistaken for the end of the downchirp. we should correct and output it.
+                                    // It is always from the first input, but the first block has enough redundancy.
 
                                     int start_off = (int)m_os_factor / 2 - my_roundf(m_sto_frac * m_os_factor) + m_os_factor * (0.25 * m_number_of_bins + m_cfo_int);
                                     if (fine_sync_symbols(m_sf, m_legacy_sf56))
@@ -1618,8 +1648,13 @@ namespace gr
                                     : (symbol_cnt < 8 || ((uint32_t)symbol_cnt < m_symb_numb && m_received_head)))
                 {
                     // output downsampled signal (with no STO but with CFO)
-                    memcpy(&out[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
-                    interpolate_symbol(&out[0], in, ninput_items[0]);
+                    if (unfiltered)
+                        filter_symbol(&out[0], unfiltered, ninput_items[1]);
+                    else
+                    {
+                        memcpy(&out[0], &in_down[0], m_number_of_bins * sizeof(gr_complex));
+                        interpolate_symbol(&out[0], in, ninput_items[0]);
+                    }
                     items_to_consume = m_samples_per_symbol;
 
                     //   update sfo evolution

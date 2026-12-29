@@ -51,6 +51,10 @@ parameters:
 inputs:
 -   domain: stream
     dtype: complex
+-   domain: stream
+    label: unfiltered
+    dtype: complex
+    optional: 1
 -   domain: message
     id: frame_info
 
@@ -92,6 +96,7 @@ documentation: |-
             os_factor: oversampling factor of the input stream compared to the signal bandwidth. Oversampling is used to compensate STO and SFO.
         Input:
             in: stream of complex valued sampled
+            unfiltered: (Optional) when the input comes from a channel filter, the signal in front of that filter, delayed as much as in the filter. The block Channel filter gives both signals. The symbols after the preamble are then taken from here, through a narrow filter around the carrier of the frame.
             frame_info: message produced by the block header decoder, containing the frame coding rate, the payload length, and the presence of a payload crc.
 
         Output:
