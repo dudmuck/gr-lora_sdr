@@ -2,7 +2,7 @@
 
 **Snapshot date** — 2026-12-28
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives practically the same packets as the current version except at SF11 and SF12, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 175 instead of 152 of 180 from the live recording near the limit. It hasn't been tested live yet.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives practically the same packets as the current version except at SF11 and SF12, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it.
 
 ## Branches and verification
 
@@ -14,7 +14,7 @@
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 18:12. `better-sync` and `multi-sf-better-sync` were pushed together with this document. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 18:47. `multi-sf-better-sync` was pushed together with this document. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -193,6 +193,24 @@ The same packets were sent again with the LimeSDR tuned exactly to 915 MHz. Each
 
 Three or more overlapping packets, a radio's own automatic gain and overload from strong adjacent channels haven't been tested live.
 
+## Live test at SF11 and SF12 (`0ad21f9`)
+
+On 2026-12-28, the LR2021 sent weak packets through the splitter and the attenuator to the LimeSDR, at 125 kHz and coding rate 4/5. First it sent alone, then under a packet that the LR1110 repeated without pauses. `0ad21f9` received live, and a replay gave the same packets. `afd672a`, without the [common offset](#common-offset-at-sf11-and-sf12-0ad21f9), got the same recording.
+
+| Packets | Sent | `afd672a` | `0ad21f9`, live |
+|---|---:|---:|---:|
+| Weak, SF11, three levels | 180 | 71 | 116 |
+| Weak, SF12, three levels | 180 | 75 | 106 |
+| Weak, after 4 s in standby, SF11 and SF12 | 60 | 29 | 45 |
+| SF11 under SF10, 20.5 to 22.2 dB stronger | 120 | 110 | 113 |
+| SF12 under SF7, 23.3 to 25.4 dB stronger | 120 | 83 | 100 |
+
+- **Gain:** 0.66 dB with weak packets (95% confidence 0.53 to 0.82 dB), 0.79 dB at SF11 and 0.54 dB at SF12. Only one packet, during an overlap, arrived with `afd672a` but not with `0ad21f9`.
+- **Stronger packets:** all 3,715 arrived with both versions. No samples were lost, and the load was 21 to 28% of a core.
+- **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps.
+- **Wrong payloads with a valid CRC:** one with each version, wrong in the last byte only, see [below](#wrong-payloads-with-a-valid-crc).
+- **Not covered, a strong drift:** the standby was meant to make the carrier drift. But the LR2021's carrier moved by at most 0.3 bins during the preamble, with and without standby. The LR1110 drifts by 0.75 to 0.9 bins at SF12 after a standby, but its signal can't be made weak enough with this setup.
+
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
 **Cause of the foreign packets.** `0x12` and the words that get through differ in one of the two sync symbols only. In the nine cases of the live test, this symbol was weak, and noise or the other packet was about as strong at the expected bin. The old check compared powers only. The phase tells them apart: upchirps and sync symbols of one transmitter lie on one phase line, whose slope is the carrier offset. In at least six of the nine cases, the symbol that was sent fits this line and the expected bin doesn't.
@@ -296,7 +314,7 @@ The carrier and the clock drift slowly, so all symbols of a block have about the
 - **Unchanged:** all stronger packets, foreign packets, all eight SFs at random times, and noise. The other SFs use the common offset only for the first block, which is always at reduced rate from SF7 on, and receive practically the same as before. Hard decoding is the same code as before. All other live recordings give the same packets.
 - **CPU load:** no measurable difference for all eight SFs (7.5% at 125 kHz and 60 → 59% at 1 MHz, traffic from a file). A receiver for SF12 alone needs 4 to 5% more.
 - **Limit:** the carrier must drift slowly. When it swings by a full bin to both sides (30 Hz at SF12) up to three times during a packet, fewer packets arrive: 437 instead of 513 of 2,700, simulated with one SF. With swings of half a bin, more arrive than before.
-- **Not tested live.** All results are from recordings and simulations.
+- **Live test:** 0.66 dB better with weak packets at coding rate 4/5, see [above](#live-test-at-sf11-and-sf12-0ad21f9). A strong drift hasn't been tested live.
 - **Test:** 007 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py).
 
 ## Hang at SF5 and SF6 on other branches (`c10db2c`)
@@ -469,9 +487,9 @@ Keep this experimental. Check exact transmitted bytes independently of the CRC, 
 
 A gain control in the receive program, acting on the LimeSDR's analog gain, has been tested at 125 kHz (see [above](#live-test-with-automatic-gain-fc3cba5)). Still open are a radio with its own automatic gain, and 500 kHz and 1 MHz. Compare with fixed gain by applying the gain control to the same recording, because two live runs differ by chance.
 
-### 5. Test the common offset live
+### 5. Test the common offset with a drifting carrier
 
-Repeat the [live test](#live-test-a944ab9) with weak packets at SF11 and SF12. A chip that has just been switched on is a useful addition, because its carrier drifts most then.
+The [live test](#live-test-at-sf11-and-sf12-0ad21f9) had hardly any drift. A transmitter with a drifting carrier is needed that can also be made weak enough, for example the LR1110 with a second attenuator. Until then, add noise to its recordings from cold starts (`multisf_live_lr1110/`).
 
 ## Evidence to retain
 
@@ -486,6 +504,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multi_sf_report/a944ab9/` | The same for the version before the phase check |
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
+| `multisf_offset_0ad21f9/` | Live test at SF11 and SF12: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_overlap_2ac8490/` | Short repeat of the live test with overlaps. Results in `README.txt` and `result_B.json` |
 | `multisf_agc/`, `multisf_agc_center/` | Live tests with automatic gain, 250 kHz away from the channel and tuned to it: plans, logs with every gain change, recordings and scripts. Results in `README.txt` |
 | `multi_sf_report/590a9a4/` | The same for the version before `02b4d52` |
