@@ -174,8 +174,9 @@ class qa_block_decoding(gr_unittest.TestCase):
         checksum = [bin(info & mask).count("1") & 1 for mask in (0xF00, *HEADER_PARITY)]
         return [info >> 8, info >> 4 & 0xF, info & 0xF, checksum[0], int("".join(map(str, checksum[1:])), 2)]
 
-    def _frame(self, payload, sf, cr, header=(0, 0, 0, 0, 0)):
+    def _frame(self, payload, sf, cr, header=(0, 0, 0, 0, 0), reduced=False):
         """Payload -> data symbols of the first block and of the others (blocks x 4), with a CRC"""
+        n_bits = sf - 2 if reduced else sf
         whitening, state = [], 0xFF
         for _ in payload:
             whitening.append(state)
@@ -188,10 +189,10 @@ class qa_block_decoding(gr_unittest.TestCase):
         crc ^= payload[-1] | (payload[-2] << 8 if len(payload) > 1 else 0)
         data = [a ^ b for a, b in zip(payload, whitening)] + [crc & 0xFF, crc >> 8]
         nibbles = list(header) + [n for byte in data for n in (byte & 0xF, byte >> 4)]
-        nibbles += [0] * (-(len(nibbles) - (sf - 2)) % sf)
+        nibbles += [0] * (-(len(nibbles) - (sf - 2)) % n_bits)
         bits = np.array(nibbles)[:, None] >> np.arange(4) & 1  # bit i of nibble c is bit c of symbol i
-        first, rest = bits[:sf - 2], bits[sf - 2:].reshape(-1, sf, 4)
-        return (first << np.arange(sf - 2)[:, None]).sum(axis=0)[None], (rest << np.arange(sf)[:, None]).sum(axis=1)
+        first, rest = bits[:sf - 2], bits[sf - 2:].reshape(-1, n_bits, 4)
+        return (first << np.arange(sf - 2)[:, None]).sum(axis=0)[None], (rest << np.arange(n_bits)[:, None]).sum(axis=1)
 
     def _decode_frame(self, first, samples, sf, cr, pay_len, crc=1):
         """Data symbols of the first block, samples of the others -> their data symbols after fft_demod ... hamming_dec"""
@@ -271,6 +272,27 @@ class qa_block_decoding(gr_unittest.TestCase):
             if not np.any(np.isin(distance, (1, (1 << sf) - 1))):
                 return other
 
+    def _receive_frames(self, frames, sf, cr, reduced=False):
+        """Frames with an explicit header: payload length, data symbols of the first block, samples of the others ->
+        payloads and their frame_info after crc_verif"""
+        samples, tags, offset = [], [], 0
+        for pay_len, first, symbols in frames:
+            head = self._modulate(encode(first, 4, sf - 2), sf, True)
+            tags += [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=False),
+                     frame_info_tag(offset + (8 << sf), is_header=False, err=0, cr=cr, pay_len=pay_len, crc=1,
+                                    symb_numb=8 + len(symbols), ldro=reduced)]
+            samples += [head.ravel(), symbols.ravel()]
+            offset += head.size + symbols.size
+        src = blocks.vector_source_c(np.concatenate(samples).astype(np.complex64), False, 1, tags)
+        sink, tb = blocks.vector_sink_b(), gr.top_block()
+        tb.connect(src, lora_sdr.fft_demod(True, True), lora_sdr.gray_mapping(True), lora_sdr.deinterleaver(True),
+                   lora_sdr.hamming_dec(True), lora_sdr.header_decoder(False, cr, 0, True, 0, False),
+                   lora_sdr.dewhitening(), lora_sdr.crc_verif(0, False), sink)
+        tb.run()
+        info = [pmt.to_python(tag.value) for tag in sink.tags()]
+        data = list(sink.data())
+        return [(data[tag.offset:tag.offset + i["pay_len"]], i) for tag, i in zip(sink.tags(), info)]
+
     def test_011_mark_of_corrected_frames(self):
         """The frame_info tag after crc_verif tells which frames had a wrong CRC before the second attempt."""
         rng = np.random.default_rng(11)
@@ -279,7 +301,7 @@ class qa_block_decoding(gr_unittest.TestCase):
         n_wrong = 0, 1, 1, 0, 2, 1, 0
         for sf in 7, 8, 9, 10:  # the payload in the second block starts at another nibble each time
             for cr in 1, 4:
-                samples, tags, expected, offset = [], [], [], 0
+                frames, expected = [], []
                 for i, n in enumerate(n_wrong):
                     payload = rng.integers(0, 256, 25 + i).tolist()
                     first, sent = self._frame(payload, sf, cr, self._header(len(payload), cr))
@@ -288,22 +310,41 @@ class qa_block_decoding(gr_unittest.TestCase):
                         other[block] = self._other_block(sent[block], sf, cr, rng)
                     symbols = self._modulate(encode(sent, cr, sf), sf, False)
                     symbols = self._add_other_blocks(symbols, sent, cr, [(other, 1 + 0.01 * 2 ** ((7 - sf) / 2))], rng, sf, 0.01)
-                    head = self._modulate(encode(first, 4, sf - 2), sf, True)
-                    tags += [frame_info_tag(offset, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=False),
-                             frame_info_tag(offset + (8 << sf), is_header=False, err=0, cr=cr, pay_len=len(payload), crc=1,
-                                            symb_numb=8 + len(symbols), ldro=False)]
-                    samples += [head.ravel(), symbols.ravel()]
-                    offset += head.size + symbols.size
+                    frames.append((len(payload), first, symbols))
                     expected.append((len(payload), n < 2, n == 1))
-                src = blocks.vector_source_c(np.concatenate(samples).astype(np.complex64), False, 1, tags)
-                sink, tb = blocks.vector_sink_b(), gr.top_block()
-                tb.connect(src, lora_sdr.fft_demod(True, True), lora_sdr.gray_mapping(True), lora_sdr.deinterleaver(True),
-                           lora_sdr.hamming_dec(True), lora_sdr.header_decoder(False, cr, 0, True, 0, False),
-                           lora_sdr.dewhitening(), lora_sdr.crc_verif(0, False), sink)
-                tb.run()
-                info = [pmt.to_python(tag.value) for tag in sink.tags()]
                 with self.subTest(sf=sf, cr=cr):
-                    self.assertEqual([(i["pay_len"], i["crc_valid"], i["crc_corrected"]) for i in info], expected)
+                    self.assertEqual([(i["pay_len"], i["crc_valid"], i["crc_corrected"])
+                                      for _, i in self._receive_frames(frames, sf, cr)], expected)
+
+    def _frames_in_noise(self, sf, cr, reduced, snr_db, n_frames, pay_len=16, amplitude=1):
+        """Numbers of frames with a valid CRC: right without and with the second attempt, wrong"""
+        rng = np.random.default_rng(sf)
+        payloads = rng.integers(0, 256, (n_frames, pay_len)).tolist()
+        frames = []
+        for payload in payloads:
+            first, sent = self._frame(payload, sf, cr, self._header(pay_len, cr), reduced)
+            symbols = amplitude * self._modulate(encode(sent, cr, sf - 2 if reduced else sf), sf, reduced)
+            noise = rng.standard_normal(symbols.shape) + 1j * rng.standard_normal(symbols.shape)
+            frames.append((pay_len, first, symbols + noise * np.sqrt(10 ** (-snr_db / 10) / 2)))
+        received = self._receive_frames(frames, sf, cr, reduced)
+        self.assertEqual(len(received), n_frames)
+        valid = [(data == payload, info["crc_corrected"]) for payload, (data, info) in zip(payloads, received) if info["crc_valid"]]
+        return valid.count((True, False)), valid.count((True, True)), len([1 for right, _ in valid if not right])
+
+    def test_012_second_attempt_in_noise(self):
+        """At a high spreading factor, many other blocks are almost as good as the right one. At reduced rate, it can also be
+        found at another offset than the best block."""
+        for sf, cr, reduced, snr, n_frames, n_corrected in ((8, 1, False, -14, 800, 145), (10, 1, False, -19.5, 400, 58), (9, 1, True, -17.5, 600, 121)):
+            with self.subTest(sf=sf, cr=cr, reduced=reduced):
+                _, corrected, wrong = self._frames_in_noise(sf, cr, reduced, snr, n_frames)
+                self.assertGreaterEqual(corrected, n_corrected)
+                self.assertLessEqual(wrong, 4)
+
+    def test_013_no_frames_from_noise(self):
+        """The payload is missing. In noise so many blocks are about equally good that some fit the CRC by accident."""
+        for sf, reduced, n_frames in (7, False, 1500), (9, True, 400):
+            with self.subTest(sf=sf, reduced=reduced):
+                self.assertEqual(self._frames_in_noise(sf, 1, reduced, 0, n_frames, amplitude=0), (0, 0, 0))
 
 
 if __name__ == "__main__":

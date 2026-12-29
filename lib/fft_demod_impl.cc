@@ -7,6 +7,7 @@
 #include <boost/math/special_functions/bessel.hpp>  // to compute LLR
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -312,7 +313,7 @@ namespace gr {
                 metrics.clear();
         }
 
-        std::vector<block_decoder::candidate> fft_demod_impl::decode_block(size_t max_blocks) {
+        std::vector<uint32_t> fft_demod_impl::decode_block() {
             const size_t n_symb = m_noise_block.size();
 
             // Give symbols less weight that are disturbed, for example by a pulse: those with more noise than the
@@ -322,7 +323,7 @@ namespace gr {
                 return v[v.size() / 2];
             };
             const float usual_noise = median(m_noise_block), usual_peak = median(m_peak_block);
-            const auto apply_weights = [&](std::vector<std::vector<float>> &metrics) {
+            const auto apply_weights = [&](block_decoder::block_metrics &metrics) {
                 for (size_t i = 0; i < n_symb; i++) {
                     const float peak_ratio = m_peak_block[i] / usual_peak;
                     const float weight = std::max(usual_noise / m_noise_block[i], peak_ratio * peak_ratio);
@@ -332,7 +333,7 @@ namespace gr {
                 }
             };
 
-            std::vector<block_decoder::candidate> best;
+            block_decoder::candidate best{-std::numeric_limits<float>::infinity(), {}};
             if (m_reduced_rate) {
                 // The carrier and the clock drift slowly, so all symbols of a block have about the same offset. Look
                 // for the best block at each offset, those with the highest peaks first, until the peaks of the
@@ -346,26 +347,26 @@ namespace gr {
                 }
                 std::sort(limits.rbegin(), limits.rend());
                 for (const auto &[limit, i] : limits) {
-                    if (!best.empty() && limit <= best[0].metric)
+                    if (limit <= best.metric)
                         break;
-                    for (block_decoder::candidate &c : m_block_decoder.decode(m_offset_metrics[i], n_symb - 4, max_blocks)) {
-                        // The same block can be found at several offsets, the highest metric counts
-                        auto same = std::find_if(best.begin(), best.end(), [&c](const block_decoder::candidate &b) { return b.values == c.values; });
-                        if (same == best.end())
-                            best.push_back(std::move(c));
-                        else
-                            same->metric = std::max(same->metric, c.metric);
-                    }
-                    std::stable_sort(best.begin(), best.end(), [](const block_decoder::candidate &a, const block_decoder::candidate &b) { return a.metric > b.metric; });
-                    if (best.size() > max_blocks)
-                        best.resize(max_blocks);
+                    block_decoder::candidate c = m_block_decoder.decode(m_offset_metrics[i], n_symb - 4);
+                    if (c.metric > best.metric)
+                        best = std::move(c);
                 }
             } else {
                 apply_weights(m_metrics_block);
-                best = m_block_decoder.decode(m_metrics_block, n_symb - 4, max_blocks);
+                best = m_block_decoder.decode(m_metrics_block, n_symb - 4);
+            }
+            if (m_hold_payload) {
+                std::vector<block_decoder::block_metrics> metrics;
+                if (m_reduced_rate)
+                    std::move(m_offset_metrics.begin(), m_offset_metrics.end(), std::back_inserter(metrics));
+                else
+                    metrics.push_back(std::move(m_metrics_block));
+                m_correction.add_block(best, std::move(metrics));
             }
             clear_block();
-            return best;
+            return best.values;
         }
 
         void fft_demod_impl::add_decisions(const std::vector<uint32_t> &block, uint32_t n_bits) {
@@ -466,21 +467,20 @@ namespace gr {
                 } else if (block_decoding) {
                     add_metrics(in);
                     if (m_noise_block.size() == block_size) {
-                        std::vector<block_decoder::candidate> best = decode_block(m_hold_payload ? crc_correction::N_CANDIDATES : 1);
+                        std::vector<uint32_t> block = decode_block();
                         const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
                         if (m_hold_payload) {
-                            m_correction.add_block(std::move(best));
                             if (8 + m_correction.size() * block_size >= m_symb_numb) {
-                                for (const std::vector<uint32_t> &block : m_correction.finish())
-                                    add_decisions(block, n_bits);
+                                for (const std::vector<uint32_t> &held : m_correction.finish())
+                                    add_decisions(held, n_bits);
                                 m_payload_tag.offset = nitems_written(0);
                                 m_payload_tag.value = pmt::dict_add(m_payload_tag.value, pmt::string_to_symbol("crc_corrected"), pmt::from_bool(m_correction.corrected()));
                                 add_item_tag(0, m_payload_tag);
                             }
                         } else {
-                            add_decisions(best[0].values, n_bits);
+                            add_decisions(block, n_bits);
                             if (is_header)
-                                m_first_block = std::move(best[0].values);
+                                m_first_block = std::move(block);
                         }
                     }
                 } else if (m_soft_decoding) {

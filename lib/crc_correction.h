@@ -14,19 +14,16 @@ namespace gr {
      *  \brief  Second attempt at a frame with a wrong CRC.
      *
      *  Near the sensitivity limit, usually only one block of such a frame is wrong, and the right one had almost the
-     *  same metric. So one block at a time is replaced by its next best candidates, the closest ones first, until the
-     *  CRC fits.
+     *  same metric. So one block is replaced by another candidate that makes the CRC fit.
      *
-     *  Every attempt is another chance for a wrong frame to fit by accident. Therefore nothing is replaced
-     *   - when there are as many close candidates as in noise, or
-     *   - when two different ones fit and are about equally good. The CRC doesn't cover the last two bytes of the
-     *     payload, they are only added to it. The same error in both isn't noticed, so several candidates of the last
-     *     blocks can fit. If their lists are too short to see the next one, nothing is replaced there, either.
+     *  Other candidates can fit, too: by accident, as many are tried, or because the CRC doesn't cover the last two
+     *  bytes of the payload. They are only added to it, so the same error in both isn't noticed. Therefore a block is
+     *  only replaced when the new one is much more likely than everything else that fits.
      */
     class crc_correction
     {
     public:
-      static constexpr size_t N_CANDIDATES = 16;  ///< per block, for block_decoder::decode()
+      explicit crc_correction(const block_decoder &decoder) : m_decoder(decoder) {}
 
       /**
        *  \brief  Start a frame
@@ -44,8 +41,15 @@ namespace gr {
        */
       void start(const std::vector<uint32_t> &first_block, int first_bits, int header_nibbles, int bits, int pay_len);
 
-      /// Add the next block, given by its candidates
-      void add_block(std::vector<block_decoder::candidate> candidates);
+      /**
+       *  \brief  Add the next block
+       *
+       *  \param  best
+       *          The decoded block
+       *  \param  metrics
+       *          What it was decoded from, for each offset that was tried
+       */
+      void add_block(block_decoder::candidate best, std::vector<block_decoder::block_metrics> metrics);
 
       /// Number of blocks added
       size_t size() const { return m_blocks.size(); }
@@ -57,19 +61,22 @@ namespace gr {
       bool corrected() const { return m_corrected; }
 
     private:
-      std::vector<uint8_t> m_nibbles;  ///< whitened payload, CRC and padding, from the best candidates
+      const block_decoder &m_decoder;
+      std::vector<uint8_t> m_nibbles;  ///< whitened payload, CRC and padding, as decoded
       size_t m_first_nibbles = 0;      ///< how many of them are in the first block
       int m_bits = 0;
       int m_pay_len = 0;
       bool m_corrected = false;
-      std::vector<std::vector<block_decoder::candidate>> m_blocks;
+      std::vector<block_decoder::candidate> m_blocks;
+      std::vector<std::vector<block_decoder::block_metrics>> m_metrics;  ///< of the blocks
 
       /// Nibbles of a block from number skip on: bit c of the first four symbols is nibble c
       static void write_nibbles(const std::vector<uint32_t> &values, int bits, int skip, uint8_t *out);
-      void write_candidate(size_t block, size_t candidate, std::vector<uint8_t> &nibbles) const;
       bool crc_fits(const std::vector<uint8_t> &nibbles) const;
-      /// Look for the block to replace and its new value. Returns false if there is none.
-      bool find(size_t &block, size_t &candidate) const;
+      /// Candidates for a block in descending order of their metric, as far as they matter
+      std::vector<block_decoder::candidate> candidates(size_t block) const;
+      /// Replace the block that is most likely wrong. Returns false if that isn't certain enough.
+      bool correct();
     };
 
   } // namespace lora_sdr

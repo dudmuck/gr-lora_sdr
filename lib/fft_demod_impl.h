@@ -55,7 +55,7 @@ namespace gr {
 
       std::vector<uint16_t> output;   ///< Stores the value to be outputted once a full bloc has been received
       std::vector< std::vector<LLR> > LLRs_block; ///< Stores the LLRs to be outputted once a full bloc has been received
-      std::vector< std::vector<float> > m_metrics_block; ///< Stores the metrics of all symbol values until a full bloc has been received, see block_decoder
+      block_decoder::block_metrics m_metrics_block; ///< Stores the metrics of all symbol values until a full bloc has been received, see block_decoder
       std::vector<float> m_noise_block; ///< Noise amplitude in the symbols of the block
       std::vector<float> m_peak_block; ///< Highest metric in the symbols of the block
 
@@ -63,9 +63,9 @@ namespace gr {
       /// bin for an offset in frequency, and the three offsets between two bins also for one in time
       static constexpr int N_FREQ_OFFSETS = 7, N_OFFSETS = N_FREQ_OFFSETS + 3;
       /// Used instead of m_metrics_block at reduced rate: metrics for each offset [offset][symbol][value]
-      std::array<std::vector<std::vector<float>>, N_OFFSETS> m_offset_metrics;
+      std::array<block_decoder::block_metrics, N_OFFSETS> m_offset_metrics;
       block_decoder m_block_decoder;   ///< Decodes the blocks when soft decoding
-      crc_correction m_correction;     ///< Holds the blocks after the first one until the frame is complete
+      crc_correction m_correction{m_block_decoder};  ///< Holds the blocks after the first one until the frame is complete
       bool m_hold_payload = false;     ///< The current frame goes through m_correction
       tag_t m_payload_tag;             ///< frame_info tag of the payload, held together with it
       std::vector<uint32_t> m_first_block; ///< Values of the symbols of the first block
@@ -143,9 +143,10 @@ namespace gr {
       void add_metrics(const gr_complex *samples);
 
       /**
-       *  \brief  Decode the block and clear it. Returns the best blocks, at most max_blocks.
+       *  \brief  Decode the block and clear it. While the payload is held, it is also added to m_correction.
+       *  Returns the values of its symbols.
        */
-      std::vector<block_decoder::candidate> decode_block(size_t max_blocks);
+      std::vector<uint32_t> decode_block();
 
       /**
        *  \brief  Add a decoded block to LLRs_block, in the format of get_LLRs(). It contains the decision, +1 or -1
