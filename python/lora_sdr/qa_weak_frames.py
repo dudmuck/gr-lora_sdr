@@ -145,7 +145,7 @@ class qa_weak_frames(FrameSyncTestCase):
         self.assertLess(self.n_calls, 0.1 * n_windows)
 
     def test_010_second_attempt_with_the_crc(self):
-        """Most weak frames with a wrong CRC have one wrong block, which can be replaced."""
+        """Most weak frames with a wrong CRC have one wrong block, which can be replaced. These frames are marked."""
         sf, n_frames, payload = 7, 200, bytes(range(65, 95))
         n = OS << sf
         for impl_head, n_right in (False, 180), (True, 185):
@@ -160,6 +160,9 @@ class qa_weak_frames(FrameSyncTestCase):
                 data, _, _ = self._receive(samples, sf, snr=-11, center_freq=4000000000, soft_decoding=True,
                                            impl_head=impl_head, pay_len=len(payload))
                 self.assertGreaterEqual(data.count(payload), n_right)
+                corrected = [info["crc_valid"] for info in self.frame_info if info["crc_corrected"]]
+                self.assertTrue(all(corrected))
+                self.assertLess(data.count(payload) - len(corrected), n_right)
 
 
 if __name__ == "__main__":

@@ -145,6 +145,10 @@ namespace gr
                         m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), pmt::from_long(0)));
                         m_first_codewords = m_sf ? first_block_codewords(tags[0].value) : 0;
                     }
+                    else if (pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("crc_corrected"), pmt::PMT_F)))
+                    { // known only now, after the frame_info tag at the start of the frame
+                        add_item_tag(0, nitems_written(0), pmt::string_to_symbol("crc_corrected"), pmt::PMT_T);
+                    }
                 }
             }
             if (is_header && !m_impl_header && nitem_to_process < m_first_codewords && nitem_to_process == ninput_items[0])

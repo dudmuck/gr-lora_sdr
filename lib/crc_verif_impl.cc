@@ -99,11 +99,15 @@ namespace gr
                 m_crc_presence = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("crc"), err));
                 m_payload_len = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("pay_len"), err));
                 current_tag = tags[0];
+                m_crc_corrected = false;
                 // std::cout<<m_payload_len<<" "<<nitem_to_process<<std::endl;
                 // std::cout<<"\ncrc_crc "<<tags[0].offset<<" - crc: "<<(int)m_crc_presence<<" - pay_len: "<<(int)m_payload_len<<"\n";
                 
                 
             }
+            get_tags_in_window(tags, 0, 0, nitems_to_process, pmt::string_to_symbol("crc_corrected"));
+            if (tags.size())
+                m_crc_corrected = true;
             //append received bytes to buffer
             for (int i = 0; i < nitems_to_process; i++)
             {
@@ -152,6 +156,7 @@ namespace gr
                         crc_valid = 1;
                     else
                         crc_valid = 0;
+                    current_tag.value = pmt::dict_add(current_tag.value, pmt::string_to_symbol("crc_corrected"), pmt::from_bool(m_crc_corrected));
                     
                     if(output_crc_check){
                         out_crc[0] = crc_valid;
@@ -177,7 +182,7 @@ namespace gr
                         }
 
                         if (crc_valid)
-                            std::cout << "CRC valid!" << std::endl
+                            std::cout << "CRC valid!" << (m_crc_corrected ? " (second decoding attempt)" : "") << std::endl
                                       << std::endl;
                         else
                             std::cout << RED << "CRC invalid" << RESET << std::endl

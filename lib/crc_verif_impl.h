@@ -13,6 +13,7 @@ namespace gr {
      private:
         uint32_t m_payload_len;///< Payload length in bytes
         bool m_crc_presence;///< Indicate if there is a payload CRC
+        bool m_crc_corrected = false;///< The CRC only fits since fft_demod has replaced a part of the payload
         uint16_t m_crc;///< The CRC calculated from the received payload
         std::string message_str;///< The payload string
         char m_char;///< A new char of the payload

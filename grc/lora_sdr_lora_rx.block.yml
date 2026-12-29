@@ -130,7 +130,7 @@ documentation: |-
         - in: Stream of complex samples
     Outputs
         - (optional) out(msg): Message containing the received payload
-        - (optional) out(bytes): Received payload as a stream of char (bytes), with tagged with payload length and CRC verification result.
+        - (optional) out(bytes): Received payload as a stream of char (bytes), tagged with payload length, CRC verification result (crc_valid) and whether the CRC only fits since a second decoding attempt (crc_corrected).
     
     
 

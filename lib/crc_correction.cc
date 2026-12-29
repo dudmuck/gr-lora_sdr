@@ -112,7 +112,8 @@ namespace gr {
                 values.push_back(list[0].values);
             size_t block, candidate;
             const bool complete = m_nibbles.size() >= 2 * (size_t)(m_pay_len + 2);
-            if (complete && !crc_fits(m_nibbles) && find(block, candidate))
+            m_corrected = complete && !crc_fits(m_nibbles) && find(block, candidate);
+            if (m_corrected)
                 values[block] = m_blocks[block][candidate].values;
             m_blocks.clear();
             return values;

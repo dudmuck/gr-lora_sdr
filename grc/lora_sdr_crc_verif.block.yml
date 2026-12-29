@@ -48,7 +48,7 @@ documentation: |-
         in: stream of payload bytes
       Output:
         (optional) msg: Received payload
-        (optional) payload_char: Received payload as a stream of char, with tagged with payload length and CRC verification result.
+        (optional) payload_char: Received payload as a stream of char, tagged with payload length, CRC verification result (crc_valid) and whether the CRC only fits since a second decoding attempt (crc_corrected).
         (optional) crc_check: stream indicating the result of the CRC verification. Enabled by the corresponding parameter.
 
 file_format: 1
