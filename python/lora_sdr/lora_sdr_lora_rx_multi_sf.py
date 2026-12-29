@@ -96,9 +96,10 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
         # frame_sync needs a whole symbol at a time. With a buffer of our own, the block in front doesn't need a larger one.
         if channel_filter and samp_rate > bw:
-            # Wider filters let more noise in. This one still gains almost as much as they do when the carrier is off by
-            # nearly bw / 4, the most frame_sync can correct.
-            self.input_buffer = filter.fft_filter_ccf(1, firdes.low_pass(1, samp_rate, 0.56 * bw, 0.12 * bw))
+            # A wider filter lets more noise in. A narrower one cuts off a part of the signal, which costs packets when
+            # another spreading factor on the channel is the limit and not the noise. The wide transition loses less than
+            # a steep one when the carrier is off, by up to nearly bw / 4, the most frame_sync can correct.
+            self.input_buffer = filter.fft_filter_ccf(1, firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw))
         else:
             self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
         # The port is needed: without it, the call has no effect on a block with any number of outputs.
