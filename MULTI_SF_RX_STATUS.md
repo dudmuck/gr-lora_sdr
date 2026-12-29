@@ -2,23 +2,23 @@
 
 **Snapshot date** — 2026-12-29
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. It has not been tested live yet.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. In the latest [live test](#live-test-of-the-channel-filter-c2609d8), 1,711 of 2,575 packets arrived, compared with 1,630 with the previous filter and 548 with `multi-sf-rx`.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `c2609d8` | 117/117 | `fork/multi-sf-better-sync` was at `36f9041`, still with the previous channel filter |
-| `better-sync` (fixed SF) | `5f7d1b6` | 105/105 | `fork/better-sync` was at `1848c05`, with the same code. The next commit only adds a recommended channel filter to its report. |
+| `multi-sf-better-sync` | `c2609d8` | 117/117 | `fork/multi-sf-better-sync` was at `02cf196`, with the same code |
+| `better-sync` (fixed SF) | `5f7d1b6` | 105/105 | `fork/better-sync` is at `7b5ef8d`, with the same code |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is at `86ffac6`, which only corrects a test |
 
-Remote tips were checked with `git ls-remote` on 2026-12-29 at 12:49, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-29 at 14:00, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
-For the receiver with one known SF on `better-sync`, the [single-SF report](docs/single_sf_sensitivity.html) shows the gain and the CPU load of each step, compared with hard decoding on `sf5-sf6`. Its latest version on `better-sync` also recommends a channel filter for `lora_rx`, which has none built in: a cutoff of 0.5 and a transition of 0.2 of the bandwidth.
+For the receiver with one known SF on `better-sync`, the [single-SF report](docs/single_sf_sensitivity.html) shows the gain and the CPU load of each step, compared with hard decoding on `sf5-sf6`. It also recommends a channel filter for `lora_rx`, which has none built in: a cutoff of 0.5 and a transition of 0.2 of the bandwidth.
 
 To rerun QA from the repository root with GNU Radio and the build dependencies available, use a fresh build directory for the checked-out branch. The module now also needs `gnuradio-fft`, which is part of GNU Radio.
 
@@ -258,6 +258,24 @@ In the morning of 2026-12-29, the same test ran again with new packets. `79cfb63
 - **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps. Without the fix of [the sync word check](#sync-word-check-with-a-wrong-carrier-offset-a6cf683) (`277012b`), it is the same, so this test doesn't show its benefit. Of the own packets, 4 only arrive without the fix and 3 only with it, because the search windows are at slightly other places.
 - **Receiver for one SF:** `lora_rx` of `better-sync` gets exactly the same weak packets from the recording when it has the same channel filter.
 
+## Live test of the channel filter (`c2609d8`)
+
+At midday on 2026-12-29, the same test ran again with new packets. `c2609d8` received live, and a replay gave exactly the same packets. The other versions got the same recording, which was made before the channel filter. The levels were 0.5 dB lower than in the morning, so compare only within this table.
+
+| Packets | Sent | `multi-sf-rx` | `79cfb63`, previous filter | `c2609d8`, live |
+|---|---:|---:|---:|---:|
+| Weak, SF5 to SF12, 4/5, 16 bytes, three levels per SF | 1,845 | 224 | 972 | 1,044 |
+| Weak, SF7 to SF9, 4/5 and 4/6, 12 to 60 bytes | 270 | 68 | 258 | 265 |
+| Under a packet of another SF, 6 to 25 dB stronger, nine runs | 460 | 256 | 400 | 402 |
+| All | 2,575 | 548 | 1,630 | 1,711 |
+
+- **Gain of the [new filter](#channel-filter-with-a-lower-cutoff-c2609d8):** 0.13 dB with weak packets at 4/5 (95% confidence 0.08 to 0.18 dB), as in the comparison before. 142 packets only arrive with it, and 61 only with the previous one.
+- **Overlaps:** 17 packets only arrive with the new filter and 15 only with the previous one, so there is no real difference.
+- **All changes:** 1.63 dB better than `multi-sf-rx` (95% confidence 1.53 to 1.98 dB).
+- **Stronger packets:** all 2,720 arrived with every version. No samples were lost, and the load was 21 to 26% of a core.
+- **Wrong payloads with a valid CRC:** 3, compared with 4 with the previous filter and 3 with `multi-sf-rx`. All are wrong in the last byte only. Of the 324 [marked](#mark-for-corrected-packets-3d7f0a4) packets, 1 is wrong.
+- **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps.
+
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
 **Cause of the foreign packets.** `0x12` and the words that get through differ in one of the two sync symbols only. In the nine cases of the live test, this symbol was weak, and noise or the other packet was about as strong at the expected bin. The old check compared powers only. The phase tells them apart: upchirps and sync symbols of one transmitter lie on one phase line, whose slope is the carrier offset. In at least six of the nine cases, the symbol that was sent fits this line and the expected bin doesn't.
@@ -486,7 +504,8 @@ The first four rows are from the live tests of 28 and 29 December, with a receiv
 - **Overlaps:** the other packet is the limit there and not the noise, so a narrower filter only takes signal away. The new one costs 0.03 dB of the tolerance to it, a cutoff of 0.5 with the same transition 0.12 dB. In the live recordings, 40 additional packets arrive and 52 others no longer do, which can be chance.
 - **Neighboring channels:** a signal 200 kHz away and up to 54 dB stronger disturbs no more than before, and one 150 kHz away slightly less (simulated, SF5, SF7 and SF10). At 66 dB and 200 kHz, some more packets are lost.
 - **Unchanged:** all 632 packets recorded at normal levels arrive. 5 instead of 4 of 98,784 foreign packets get through. The CPU load of the filter is about 0.1% of a core at 125 kHz with both.
-- **Checks:** 117 of 117 tests pass. Five recordings through the new build give exactly the frames of the comparison. There is no live test yet.
+- **Checks:** 117 of 117 tests pass. Five recordings through the new build give exactly the frames of the comparison.
+- **Live test:** 0.13 dB better with weak packets at coding rate 4/5, see [above](#live-test-of-the-channel-filter-c2609d8).
 
 ## Hang at SF5 and SF6 on other branches (`c10db2c`)
 
@@ -684,6 +703,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multisf_live_a944ab9/` | Live test: plan, sender logs, received packets, recordings and scripts |
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
 | `multisf_offset_0ad21f9/` | Live test at SF11 and SF12: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
+| `multisf_filter_c2609d8/` | Live test of the channel filter: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_prob_79cfb63/` | Live test of the choice by probability: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_retry_277012b/` | Live test of the second attempt: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_overlap_2ac8490/` | Short repeat of the live test with overlaps. Results in `README.txt` and `result_B.json` |
