@@ -8,7 +8,7 @@
 # Author: Tapparel Joachim  @EPFL,TCL
 # GNU Radio version: 3.10.3.0
 
-from gnuradio import gr
+from gnuradio import blocks, filter, gr
 from gnuradio.filter import firdes
 from gnuradio.fft import window
 import sys
@@ -16,7 +16,16 @@ import signal
 from . import lora_sdr_python as lora_sdr
 
 class lora_sdr_lora_rx(gr.hier_block2):
-    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False):
+    """Complete LoRa receiver.
+
+    channel_filter removes noise and other signals beside the channel. The receiver only uses every (samp_rate / bw)-th
+    sample, so without a filter, all of that ends up in the channel. Two filters are used: a fixed one around the channel
+    to find a frame, and then a narrower one around the carrier of the frame, which can be beside the middle of the channel.
+    Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is bw. The last frame of a
+    recording needs about 30 chips after its end, which the filters hold back.
+    """
+
+    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx",
                 gr.io_signature(1, 1, gr.sizeof_gr_complex*1),
@@ -42,6 +51,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.sync_word = sync_word
         self.legacy_sf56 = legacy_sf56
         self.invert_iq = invert_iq
+        self.channel_filter = channel_filter
         if legacy_sf56 and sf < 7 and (not impl_head or cr > 4):
             raise ValueError("legacy_sf56 needs an implicit header and a coding rate of 0 to 4 at SF5 and SF6")
 
@@ -72,7 +82,22 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.connect((self.lora_sdr_gray_mapping_0, 0), (self.lora_sdr_deinterleaver_0, 0))
         self.connect((self.lora_sdr_hamming_dec_0, 0), (self.lora_sdr_header_decoder_0, 0))
         self.connect((self.lora_sdr_header_decoder_0, 0), (self.lora_sdr_dewhitening_0, 0))
-        self.connect((self, 0), (self.lora_sdr_frame_sync_0, 0))
+        if channel_filter and samp_rate > bw:
+            # A wide transition loses less of the signal than a steep one when the carrier is off
+            taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw)
+            delay = (len(taps) - 1) // 2
+            self.channel_filter_0 = filter.fft_filter_ccf(1, taps)
+            self.channel_filter_0.declare_sample_delay(delay)
+            self.blocks_delay_0 = blocks.delay(gr.sizeof_gr_complex, delay)
+            self.blocks_delay_0.set_tag_propagation_policy(gr.TPP_DONT)
+            # frame_sync needs a whole symbol at a time, and a new_frame tag can select any spreading factor. The port is
+            # needed: without it, the call has no effect on a block with any number of outputs.
+            for block in self.channel_filter_0, self.blocks_delay_0:
+                block.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << 12) + 2))
+            self.connect((self, 0), (self.channel_filter_0, 0), (self.lora_sdr_frame_sync_0, 0))
+            self.connect((self, 0), (self.blocks_delay_0, 0), (self.lora_sdr_frame_sync_0, 1))
+        else:
+            self.connect((self, 0), (self.lora_sdr_frame_sync_0, 0))
 
 
     def get_bw(self):

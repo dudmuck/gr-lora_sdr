@@ -35,7 +35,8 @@ list(APPEND lora_sdr_sources
     frame_sync_impl.cc
     deinterleaver_impl.cc
     payload_id_inc_impl.cc
-    sync_pattern.cc )
+    sync_pattern.cc
+    centred_filter.cc )
 
 set(lora_sdr_sources "${lora_sdr_sources}" PARENT_SCOPE)
 if(NOT lora_sdr_sources)
