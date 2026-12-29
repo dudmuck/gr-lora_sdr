@@ -37,12 +37,13 @@ def encode(data, cr, bits):
 
 class qa_block_decoding(gr_unittest.TestCase):
 
-    def _modulate(self, values, sf, reduced):
-        """Symbol values -> samples (symbols x 2^sf)"""
+    def _modulate(self, values, sf, reduced, freq_offset=0, time_offset=0):
+        """Symbol values -> samples (symbols x 2^sf), with an offset in bins and one in chips"""
         n = 1 << sf
-        t = np.arange(n)
+        t = np.arange(n) + time_offset
         bins = (4 * values if reduced else values).reshape(-1, 1) + 1
-        return np.exp(2j * np.pi * (t * t / (2 * n) - t / 2 + bins * t / n))
+        wrap = np.maximum(t - (n - bins), 0)  # whole periods without a time offset
+        return np.exp(2j * np.pi * (t * t / (2 * n) - t / 2 + (bins + freq_offset) * t / n - wrap))
 
     def _decode(self, samples, sf, cr, reduced, soft_decoding=True):
         """Samples of blocks -> codewords' data after fft_demod ... hamming_dec"""
@@ -61,11 +62,12 @@ class qa_block_decoding(gr_unittest.TestCase):
         self.assertEqual(len(out), sf - 2 + n_blocks * codewords)
         return out[sf - 2:].reshape(n_blocks, codewords)
 
-    def _wrong_blocks(self, sf, cr, reduced, snr_db, n_blocks=1000, disturb=None):
+    def _wrong_blocks(self, sf, cr, reduced, snr_db, n_blocks=1000, disturb=None, **offset):
         rng = np.random.default_rng(1)
         n, bits = 1 << sf, sf - 2 if reduced else sf
-        samples = self._modulate(encode(rng.integers(0, 1 << bits, (n_blocks, 4)), cr, bits), sf, reduced)
-        expected = self._decode(samples, sf, cr, reduced)
+        values = encode(rng.integers(0, 1 << bits, (n_blocks, 4)), cr, bits)
+        expected = self._decode(self._modulate(values, sf, reduced), sf, cr, reduced)
+        samples = self._modulate(values, sf, reduced, **offset)
         noise = rng.standard_normal((len(samples), n)) + 1j * rng.standard_normal((len(samples), n))
         samples = samples + noise * np.sqrt(10 ** (-snr_db / 10) / 2)
         if disturb:
@@ -119,6 +121,14 @@ class qa_block_decoding(gr_unittest.TestCase):
             for block in samples:
                 block[rng.integers(1, len(block)):] *= rng.choice((0.25, 4))
         self.assertLessEqual(self._wrong_blocks(7, 1, False, -10.5, disturb=step), 25)
+
+    def test_007_offset_at_reduced_rate(self):
+        """After a drift, all symbols of a block have the same offset, which can also be between two of the four bins."""
+        for limit, offsets in ((30, (dict(), dict(freq_offset=-1), dict(freq_offset=2))),
+                               (100, (dict(freq_offset=-.5), dict(freq_offset=.5), dict(time_offset=-.5), dict(time_offset=.5)))):
+            for offset in offsets:
+                with self.subTest(**offset):
+                    self.assertLessEqual(self._wrong_blocks(9, 1, True, -17, 400, **offset), limit)
 
     def _demodulate(self, frames, soft_decoding, max_log_approx):
         """Frames (sf, cr, symbols x 2^sf samples), the first 8 symbols are the header -> output of one fft_demod block"""
