@@ -20,10 +20,10 @@ STEPS = 8   # time offsets per receiver sample
 
 class FrameSyncTestCase(LoraTestCase):
 
-    def _frame(self, payload, sf, **kwargs):
+    def _frame(self, payload, sf, impl_head=False, **kwargs):
         """One frame with OS * STEPS samples per chip."""
         samp_rate = OS * STEPS * BW
-        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=samp_rate, sf=sf,
+        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=1, has_crc=True, impl_head=impl_head, samp_rate=samp_rate, sf=sf,
                                        ldro_mode=0, frame_zero_padd=64, **kwargs)
         tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (OS * STEPS << sf))
         burst, sink = _Burst([payload]), blocks.vector_sink_c()
@@ -39,7 +39,7 @@ class FrameSyncTestCase(LoraTestCase):
         tb.wait()
         return np.array(sink.data(), np.complex64)
 
-    def _receive(self, frames, sf, snr=None, tags=(), input_buffer=None, **kwargs):
+    def _receive(self, frames, sf, snr=None, tags=(), input_buffer=None, impl_head=False, **kwargs):
         """Payload bytes, frame information of the headers and logged values of a receiver for 8 preamble symbols. All
         frames in one flowgraph, as GNU Radio doesn't free the buffers of a receiver and their number is limited. The
         receiver never gets more than input_buffer samples at once."""
@@ -52,8 +52,8 @@ class FrameSyncTestCase(LoraTestCase):
         if input_buffer:
             src.set_min_output_buffer(input_buffer)
             src.set_max_output_buffer(input_buffer)
-        rx = lora_sdr.lora_sdr_lora_rx(bw=BW, cr=1, has_crc=True, impl_head=False, samp_rate=OS * BW, sf=sf, ldro_mode=0,
-                                       print_rx=[False, False], **kwargs)
+        rx = lora_sdr.lora_sdr_lora_rx(bw=BW, cr=1, has_crc=True, impl_head=impl_head, samp_rate=OS * BW, sf=sf,
+                                       ldro_mode=0, print_rx=[False, False], **kwargs)
         sink, symbols, log = blocks.vector_sink_b(), blocks.vector_sink_c(), blocks.vector_sink_f()
         rx.connect(rx.lora_sdr_frame_sync_0, symbols)
         rx.connect((rx.lora_sdr_frame_sync_0, 1), log)

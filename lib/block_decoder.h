@@ -24,6 +24,12 @@ namespace gr {
     class block_decoder
     {
     public:
+      /// A valid block
+      struct candidate {
+        float metric;
+        std::vector<uint32_t> values;  ///< of its 4 + cr symbols
+      };
+
       block_decoder();
 
       /**
@@ -32,9 +38,12 @@ namespace gr {
        *          mapped symbol, rotated with rotate(). Higher is more likely, and the metrics of a block are added.
        *  \param  cr
        *          Coding rate, 1 to 4
-       *  \return The values of the 4 + cr symbols of the best block
+       *  \param  max_blocks
+       *          Length of the list, at least 1
+       *  \return The best blocks in descending order of their metric. When the best values of all symbols fit
+       *  together, there is no search and only this block is returned.
        */
-      std::vector<uint32_t> decode(const std::vector<std::vector<float>> &metrics, int cr) const;
+      std::vector<candidate> decode(const std::vector<std::vector<float>> &metrics, int cr, size_t max_blocks) const;
 
       /// Rotate the n_bits bits of a Gray mapped symbol, so that bit c belongs to code word c in every symbol
       static uint32_t rotate(uint32_t value, uint32_t symb_idx, uint32_t n_bits)

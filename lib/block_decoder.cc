@@ -64,7 +64,7 @@ namespace gr {
             }
         }
 
-        std::vector<uint32_t> block_decoder::decode(const std::vector<std::vector<float>> &metrics, int cr) const {
+        std::vector<block_decoder::candidate> block_decoder::decode(const std::vector<std::vector<float>> &metrics, int cr, size_t max_blocks) const {
             const int n = 4 + cr;
             const int n_values = metrics[0].size();
             const int n_best = std::min(N_BEST[0], n_values);
@@ -80,10 +80,12 @@ namespace gr {
                 std::copy_n(order.begin(), n_best, best_values[j].begin());
             }
 
-            std::vector<uint32_t> best_block(n), block(n);
-            float best_metric = -std::numeric_limits<float>::infinity();
+            std::vector<uint32_t> block(n);
+            std::vector<candidate> best;
+            best.reserve(max_blocks + 1);
+            float least_metric = -std::numeric_limits<float>::infinity();  // needed to get into the list
 
-            // Complete the block from four symbols, given by the rank of their value, and keep it if it is the best
+            // Complete the block from four symbols, given by the rank of their value, and keep it if it is one of the best
             auto try_block = [&](const info_set &set, const std::array<int, 4> &rank) {
                 std::array<uint32_t, 16> sums;
                 sums[0] = 0;
@@ -95,19 +97,29 @@ namespace gr {
                     block[j] = sums[set.sum[j]];
                     metric += metrics[j][block[j]];
                 }
-                if (metric > best_metric) {
-                    best_metric = metric;
-                    best_block = block;
-                }
+                if (metric <= least_metric)
+                    return;
+                auto place = best.begin();
+                while (place != best.end() && place->metric > metric)
+                    ++place;
+                // The same block is found from several sets, always with the same sum
+                for (auto same = place; same != best.end() && same->metric == metric; ++same)
+                    if (same->values == block)
+                        return;
+                best.insert(place, {metric, block});
+                if (best.size() > max_blocks)
+                    best.pop_back();
+                if (best.size() == max_blocks)
+                    least_metric = best.back().metric;
             };
 
             // When the best values of all symbols fit together, no other block can be better
             bool all_best = true;
             try_block(m_info_sets[cr - 1][0], {0, 0, 0, 0});
             for (int j = 0; j < n; j++)
-                all_best &= best_block[j] == best_values[j][0];
+                all_best &= best[0].values[j] == best_values[j][0];
             if (all_best)
-                return best_block;
+                return best;
 
             for (const info_set &set : m_info_sets[cr - 1]) {
                 try_block(set, {0, 0, 0, 0});
@@ -132,7 +144,7 @@ namespace gr {
                     }
                 }
             }
-            return best_block;
+            return best;
         }
 
     } /* namespace lora_sdr */

@@ -166,6 +166,92 @@ class qa_block_decoding(gr_unittest.TestCase):
                     if not soft_decoding:
                         np.testing.assert_array_equal(out.copy().view(np.uint16).ravel()[8:], sent)
 
+    def _frame(self, payload, sf, cr):
+        """Payload -> data symbols of the first block and of the others (blocks x 4), with a CRC and any header"""
+        whitening, state = [], 0xFF
+        for _ in payload:
+            whitening.append(state)
+            state = (state << 1 | bin(state & 0b10111000).count("1") & 1) & 0xFF
+        crc = 0
+        for byte in payload[:-2]:
+            crc ^= byte << 8
+            for _ in range(8):
+                crc = (crc << 1 ^ (0x1021 if crc & 0x8000 else 0)) & 0xFFFF
+        crc ^= payload[-1] | (payload[-2] << 8 if len(payload) > 1 else 0)
+        data = [a ^ b for a, b in zip(payload, whitening)] + [crc & 0xFF, crc >> 8]
+        nibbles = [0] * 5 + [n for byte in data for n in (byte & 0xF, byte >> 4)]
+        nibbles += [0] * (-(len(nibbles) - (sf - 2)) % sf)
+        bits = np.array(nibbles)[:, None] >> np.arange(4) & 1  # bit i of nibble c is bit c of symbol i
+        first, rest = bits[:sf - 2], bits[sf - 2:].reshape(-1, sf, 4)
+        return (first << np.arange(sf - 2)[:, None]).sum(axis=0)[None], (rest << np.arange(sf)[:, None]).sum(axis=1)
+
+    def _decode_frame(self, first, samples, sf, cr, pay_len, crc=1):
+        """Data symbols of the first block, samples of the others -> their data symbols after fft_demod ... hamming_dec"""
+        head = self._modulate(encode(first, 4, sf - 2), sf, True)
+        tags = [frame_info_tag(0, is_header=True, sf=sf, cfo_int=0, cfo_frac=0.0, legacy_sf56=True),
+                frame_info_tag(8 << sf, is_header=False, err=0, cr=cr, pay_len=pay_len, crc=crc,
+                               symb_numb=8 + len(samples), ldro=False)]
+        src = blocks.vector_source_c(np.concatenate([head, samples]).ravel().astype(np.complex64).tolist(), False, 1, tags)
+        sink = blocks.vector_sink_b()
+        tb = gr.top_block()
+        tb.connect(src, lora_sdr.fft_demod(True, True), lora_sdr.gray_mapping(True), lora_sdr.deinterleaver(True),
+                   lora_sdr.hamming_dec(True), sink)
+        tb.run()
+        nibbles = np.array(sink.data())[sf - 2:].reshape(-1, sf)
+        return ((nibbles[:, :, None] >> np.arange(4) & 1) << np.arange(sf)[None, :, None]).sum(axis=1)
+
+    def _add_other_blocks(self, samples, sent, cr, others, rng):
+        """Add other valid blocks, given by their data symbols and amplitude, where they differ from the sent ones.
+        They alternate between a bit stronger and a bit weaker: a block with the best value in every symbol is taken
+        without looking for others."""
+        for data, amplitude in others:
+            values = encode(data, cr, 7)
+            different = np.flatnonzero(values != encode(sent, cr, 7))
+            amplitudes = amplitude * np.where(np.arange(len(different)) % 2, 0.97, 1.03)
+            samples[different] += amplitudes[:, None] * self._modulate(values, 7, False)[different]
+        return samples + 0.05 * (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape))
+
+    def test_008_second_attempt_with_the_crc(self):
+        """In one block of the frame, another valid block is a little stronger than the sent one. The CRC finds it."""
+        rng = np.random.default_rng(8)
+        payload = rng.integers(0, 256, 30).tolist()
+        for cr in 1, 2, 3, 4:
+            first, sent = self._frame(payload, 7, cr)
+            for block in range(len(sent) - 2):  # the last two contain the CRC
+                with self.subTest(cr=cr, block=block):
+                    other = sent.copy()
+                    other[block, rng.integers(4)] ^= rng.integers(1, 128)
+                    samples = self._modulate(encode(sent, cr, 7), 7, False)
+                    samples = self._add_other_blocks(samples, sent, cr, [(other, 1.01)], rng)
+                    np.testing.assert_array_equal(self._decode_frame(first, samples, 7, cr, len(payload), crc=0), other)
+                    np.testing.assert_array_equal(self._decode_frame(first, samples, 7, cr, len(payload)), sent)
+
+    def test_009_two_blocks_fit_the_crc(self):
+        """The same change in the last byte and in the CRC isn't noticed. With two such blocks, neither is chosen."""
+        rng = np.random.default_rng(9)
+        payload = rng.integers(0, 256, 23).tolist()  # its last byte and the first one of the CRC are in one block
+        first, sent = self._frame(payload, 7, 1)
+        block, nibble = divmod(2 * (len(payload) - 1), 7)
+        self.assertLess(nibble + 2, 7)
+        strongest, same_crc = sent.copy(), sent.copy()
+        strongest[block, 0] ^= 1 << nibble
+        same_crc[block, 0] ^= 0b101 << nibble
+        for amplitude, expected in (0, sent), (1, strongest):
+            with self.subTest(amplitude=amplitude):
+                samples = self._modulate(encode(sent, 1, 7), 7, False)
+                samples = self._add_other_blocks(samples, sent, 1, [(strongest, 1.01), (same_crc, amplitude)], rng)
+                np.testing.assert_array_equal(self._decode_frame(first, samples, 7, 1, len(payload)), expected)
+
+    def test_010_payload_lengths_with_crc(self):
+        """The payload is held until its end. Afterwards, everything comes out, also when it needs several calls."""
+        rng = np.random.default_rng(10)
+        for sf, cr in (5, 4), (7, 1), (12, 2):
+            for pay_len in 1, 2, 3, 40, 255:
+                with self.subTest(sf=sf, cr=cr, pay_len=pay_len):
+                    first, sent = self._frame(rng.integers(0, 256, pay_len).tolist(), sf, cr)
+                    samples = self._modulate(encode(sent, cr, sf), sf, False)
+                    np.testing.assert_array_equal(self._decode_frame(first, samples, sf, cr, pay_len), sent)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_block_decoding)
