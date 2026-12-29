@@ -8,13 +8,13 @@
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `0ad21f9` | 106/106 | `fork/multi-sf-better-sync` is at `afd672a`, without the common offset |
-| `better-sync` (fixed SF) | `75ea904` | 95/95 | `fork/better-sync` is at `6c62948`, without the common offset |
+| `multi-sf-better-sync` | `0ad21f9` | 106/106 | `fork/multi-sf-better-sync` is the same |
+| `better-sync` (fixed SF) | `75ea904` | 95/95 | `fork/better-sync` is the same |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 17:37. The common offset is only on the local branches `better-sync` and `multi-sf-better-sync`. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 18:12. `better-sync` and `multi-sf-better-sync` were pushed together with this document. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
