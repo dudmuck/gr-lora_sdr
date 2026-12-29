@@ -133,7 +133,7 @@ documentation: |-
         - in: Stream of complex samples
     Outputs
         - (optional) out(msg): Message containing the received payload
-        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid
+        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid and crc_corrected (true if the CRC only fits since a second decoding attempt)
 
 
 file_format: 1

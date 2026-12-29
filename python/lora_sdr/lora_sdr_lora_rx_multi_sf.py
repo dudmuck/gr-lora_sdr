@@ -55,6 +55,8 @@ class _frame_printer(gr.basic_block):
     def _print(self, pdu):
         info, payload = pmt.to_python(pmt.car(pdu)), bytes(pmt.u8vector_elements(pmt.cdr(pdu)))
         crc = "no CRC" if "crc_valid" not in info else "CRC valid" if info["crc_valid"] else "CRC invalid"
+        if info.get("crc_corrected"):
+            crc += " (second decoding attempt)"
         print(f"SF{info['sf']}, CR {CODING_RATES[info['cr']]}, {crc}: {payload}", flush=True)
 
 
@@ -71,7 +73,10 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     Message ports:
         out: the payload, like lora_sdr_lora_rx
-        pdu: the payload as a PDU, with a dictionary that contains sf, cr, pay_len, crc and, if the frame has a CRC, crc_valid
+        pdu: the payload as a PDU, with a dictionary that contains sf, cr, pay_len, crc and, if the frame has a CRC,
+            crc_valid and crc_corrected. The latter is true if the CRC only fits since a second decoding attempt has
+            replaced a part of the payload (only with soft decoding). Such a payload is more likely to be wrong than
+            others with a valid CRC, above all in its last two bytes.
     """
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,

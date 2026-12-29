@@ -4,6 +4,9 @@
 #
 """Reception of several spreading factors with one block, and the PDUs that tell which one a frame had."""
 
+import collections
+import contextlib
+import io
 import threading
 import time
 
@@ -37,7 +40,8 @@ class qa_multi_sf(LoraTestCase):
         return np.array(sink.data(), np.complex64)
 
     def _receive_multi(self, samples, n_frames, snr=20, tags=(), samp_rate=SAMP_RATE, **kwargs):
-        """[(sf, cr, crc_valid, payload)] of the PDUs, and the messages of the other port"""
+        """[(sf, cr, crc_valid, payload)] of the PDUs, and the messages of the other port. The numbers of corrected
+        frames are in n_corrected."""
         rng = np.random.default_rng(1)
         samples = np.concatenate((samples, np.zeros(10 * samp_rate // BW << 12)))
         noise = rng.standard_normal(len(samples)) + 1j * rng.standard_normal(len(samples))
@@ -56,12 +60,16 @@ class qa_multi_sf(LoraTestCase):
             time.sleep(0.02)
         tb.stop()
         tb.wait()
-        frames = []
+        frames, self.n_corrected = [], collections.Counter()
         for i in range(pdus.num_messages()):
             info = pmt.to_python(pmt.car(pdus.get_message(i)))
             payload = bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(i))))
             self.assertEqual(info["pay_len"], len(payload))
             frames.append((info["sf"], info["cr"], info.get("crc_valid"), payload.decode(errors="replace")))
+            self.assertEqual("crc_corrected" in info, "crc_valid" in info)
+            if info.get("crc_corrected"):
+                self.assertTrue(info["crc_valid"])
+                self.n_corrected[info["sf"]] += 1
         return frames, [payloads.get_message(i) for i in range(payloads.num_messages())]
 
     def test_001_one_after_another(self):
@@ -98,11 +106,14 @@ class qa_multi_sf(LoraTestCase):
                                         pay_len=12)
         self.assertEqual(sorted(frames), [(sf, 3, None, f"implicit SF{sf}") for sf in sfs])
 
-    def test_004_pdu_with_wrong_crc(self):
-        for crc, valid in (("cdab", True), ("cdaa", False)):
-            with self.subTest(valid=valid):
-                source = blocks.vector_source_b(list(bytes.fromhex("abcd" + crc)), False, 1,
-                                                [frame_info_tag(0, sf=8, cr=2, pay_len=2, crc=1)])
+    def test_004_pdu_with_wrong_or_corrected_crc(self):
+        for crc, valid, corrected, printed in (("cdab", True, False, "CRC valid"), ("cdaa", False, False, "CRC invalid"),
+                                               ("cdab", True, True, "CRC valid (second decoding attempt)")):
+            with self.subTest(valid=valid, corrected=corrected):
+                tags = [frame_info_tag(0, sf=8, cr=2, pay_len=2, crc=1)]
+                if corrected:
+                    tags.append(gr.tag_utils.python_to_tag((1, pmt.intern("crc_corrected"), pmt.PMT_T)))
+                source = blocks.vector_source_b(list(bytes.fromhex("abcd" + crc)), False, 1, tags)
                 crc_verif, pdus, tb = lora_sdr.crc_verif(0, False), blocks.message_debug(), gr.top_block()
                 tb.connect(source, crc_verif)
                 tb.msg_connect((crc_verif, "pdu"), (pdus, "store"))
@@ -113,8 +124,12 @@ class qa_multi_sf(LoraTestCase):
                 tb.stop()
                 tb.wait()
                 self.assertEqual(pmt.to_python(pmt.car(pdus.get_message(0))),
-                                 dict(sf=8, cr=2, pay_len=2, crc=1, crc_valid=valid))
+                                 dict(sf=8, cr=2, pay_len=2, crc=1, crc_valid=valid, crc_corrected=corrected))
                 self.assertEqual(pmt.u8vector_elements(pmt.cdr(pdus.get_message(0))), [0xAB, 0xCD])
+                rx = lora_sdr.lora_sdr_lora_rx_multi_sf(sfs=(8,), print_rx=True)
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    rx.printer._print(pdus.get_message(0))
+                self.assertEqual(output.getvalue(), f"SF8, CR 4/6, {printed}: {bytes([0xAB, 0xCD])}\n")
 
     def test_005_spreading_factor_list(self):
         for sfs in ((), (7, 7), (4, 7), (12, 13)):
@@ -227,6 +242,17 @@ class qa_multi_sf(LoraTestCase):
                 self.assertEqual(payloads.num_messages(), n_runs)
                 self.assertEqual(bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(n_runs - 1)))), b"the last one")
                 self.assertEqual(pmt.symbol_to_string(payloads.get_message(n_runs - 1)), "the last one")
+
+    def test_012_corrected_frames(self):
+        """Near the sensitivity limit, the PDUs tell which frames needed the second attempt of soft decoding."""
+        sfs, payload = (7, 8), "a frame with 30 bytes of data."
+        samples = [np.zeros(3000)]
+        for sf, amplitude, n_frames in (7, 10 ** (2.6 / 20), 60), (8, 1, 60):
+            samples += n_frames * [amplitude * self._frame(payload, sf), np.zeros(3000)]
+        for soft_decoding in True, False:
+            with self.subTest(soft_decoding=soft_decoding):
+                frames, _ = self._receive_multi(np.concatenate(samples), 0, snr=-16, sfs=sfs, soft_decoding=soft_decoding)
+                self.assertEqual(set(self.n_corrected), set(sfs) if soft_decoding else set())
 
 
 if __name__ == "__main__":
