@@ -724,8 +724,11 @@ namespace gr
                 upchirp_power = std::max(upchirp_power, std::norm(upchirp[offset + 1]));
 
             // Network identifiers are multiples of 8, with about the power of the upchirps. Where the expected one is much higher,
-            // it is right, also when the carrier drifts so fast that its phase doesn't fit. When all symbols are offset by one
-            // chip, the phase of a network identifier changes with its value.
+            // it is right, also when the carrier drifts so fast that its phase doesn't fit. When the time is wrong by one chip, the
+            // phase of a network identifier changes with its value. When the carrier frequency is wrong by one bin, it doesn't. The
+            // time moves upchirps and downchirps in opposite directions, the frequency in the same.
+            const int down_offset = symbol_distance(0, down_val) - 2 * m_cfo_int;
+            const int time_offset = (offset - down_offset) % 2 == 0 ? (offset - down_offset) / 2 : offset;
             std::vector<gr_complex> others[2];
             gr_complex expected[2], highest[2] = {0, 0};
             float noise = 0;
@@ -734,14 +737,16 @@ namespace gr
                 get_symbol_val(&net_id_symbols[id * m_number_of_bins], &m_downchirp[0]);
                 const auto value = [&](int net_id) {
                     return m_fft->get_outbuf()[mod(net_id + offset, m_number_of_bins)] *
-                           gr_complex(gr_expj(-2 * M_PI * net_id * offset / m_number_of_bins));
+                           gr_complex(gr_expj(-2 * M_PI * net_id * time_offset / m_number_of_bins));
                 };
                 expected[id] = value(m_sync_words[id]);
                 for (int net_id = 0; net_id < std::min<int>(m_number_of_bins, 16 * 8); net_id += 8)
                 {
                     const gr_complex other = value(net_id);
-                    if (abs(symbol_distance(m_sync_words[id], net_id)) > 2 && std::norm(other) >= MIN_OTHER_POWER * std::norm(expected[id]) &&
-                        std::norm(other) <= MAX_NET_ID_POWER * upchirp_power)
+                    const float ratio = std::norm(other) / std::norm(expected[id]);
+                    const float max_power = ratio >= CLEAR_OTHER_POWER ? MAX_CLEAR_OTHER_POWER : MAX_NET_ID_POWER;
+                    if (abs(symbol_distance(m_sync_words[id], net_id)) > 2 && ratio >= MIN_OTHER_POWER &&
+                        std::norm(other) <= max_power * upchirp_power)
                     {
                         others[id].push_back(other);
                         if (std::norm(other) > std::norm(highest[id]))

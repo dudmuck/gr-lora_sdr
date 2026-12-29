@@ -51,6 +51,8 @@ namespace gr
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
       static constexpr int MAX_FITTED_UPCHIRPS = 8;       ///< in fits_other_sync_word(), the last ones
       static constexpr float MIN_OTHER_POWER = 0.25f;     ///< of a network identifier there, relative to the expected one
+      static constexpr float CLEAR_OTHER_POWER = 6;       ///< ditto, so that nearly nothing is left of the expected one
+      static constexpr float MAX_CLEAR_OTHER_POWER = 4;   ///< of such a one, relative to the strongest upchirp, instead of MAX_NET_ID_POWER
       static constexpr float MIN_FITTED_LEVEL = 1.5f;     ///< amplitude of the upchirps there, relative to the noise
       static constexpr float MIN_OTHER_ENERGY_GAIN = 1;   ///< of another sync word there, relative to the noise
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
