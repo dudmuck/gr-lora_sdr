@@ -1523,6 +1523,7 @@ namespace gr
                         frame_info = pmt::dict_add(frame_info, pmt::intern("cfo_frac"), pmt::mp((float)m_cfo_frac));
                         frame_info = pmt::dict_add(frame_info, pmt::intern("sf"), pmt::mp((long)m_sf));
                         frame_info = pmt::dict_add(frame_info, pmt::intern("legacy_sf56"), pmt::from_bool(m_legacy_sf56));
+                        frame_info = pmt::dict_add(frame_info, pmt::intern("impl_head"), pmt::from_bool(m_impl_head));
 
                         m_li_frame = cr_is_li(m_li_cr);
                         if (m_li_frame)

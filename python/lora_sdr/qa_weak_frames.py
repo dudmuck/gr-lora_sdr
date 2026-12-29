@@ -144,6 +144,23 @@ class qa_weak_frames(FrameSyncTestCase):
             self.skipTest("GNU Radio without performance counters")
         self.assertLess(self.n_calls, 0.1 * n_windows)
 
+    def test_010_second_attempt_with_the_crc(self):
+        """Most weak frames with a wrong CRC have one wrong block, which can be replaced."""
+        sf, n_frames, payload = 7, 200, bytes(range(65, 95))
+        n = OS << sf
+        for impl_head, n_right in (False, 180), (True, 185):
+            with self.subTest(impl_head=impl_head):
+                rng = np.random.default_rng(10)
+                frame = self._frame(payload.decode(), sf, impl_head=impl_head)
+                samples = [np.zeros(20 * n)]
+                for _ in range(n_frames):
+                    copy = frame[rng.integers(STEPS)::STEPS]
+                    samples += [copy * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(copy))),
+                                np.zeros(10 * n + rng.integers(n))]
+                data, _, _ = self._receive(samples, sf, snr=-11, center_freq=4000000000, soft_decoding=True,
+                                           impl_head=impl_head, pay_len=len(payload))
+                self.assertGreaterEqual(data.count(payload), n_right)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)

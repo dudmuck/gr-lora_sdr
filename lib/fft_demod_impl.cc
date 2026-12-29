@@ -312,8 +312,7 @@ namespace gr {
                 metrics.clear();
         }
 
-        std::vector<std::vector<LLR>> fft_demod_impl::decode_block() {
-            const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
+        std::vector<block_decoder::candidate> fft_demod_impl::decode_block(size_t max_blocks) {
             const size_t n_symb = m_noise_block.size();
 
             // Give symbols less weight that are disturbed, for example by a pulse: those with more noise than the
@@ -333,7 +332,7 @@ namespace gr {
                 }
             };
 
-            std::vector<uint32_t> block;
+            std::vector<block_decoder::candidate> best;
             if (m_reduced_rate) {
                 // The carrier and the clock drift slowly, so all symbols of a block have about the same offset. Look
                 // for the best block at each offset, those with the highest peaks first, until the peaks of the
@@ -346,30 +345,35 @@ namespace gr {
                         limits[i].first += *std::max_element(metrics.begin(), metrics.end());
                 }
                 std::sort(limits.rbegin(), limits.rend());
-                float best_metric = -1;
                 for (const auto &[limit, i] : limits) {
-                    if (limit <= best_metric)
+                    if (!best.empty() && limit <= best[0].metric)
                         break;
-                    std::vector<uint32_t> candidate = m_block_decoder.decode(m_offset_metrics[i], n_symb - 4);
-                    float metric = 0;
-                    for (size_t j = 0; j < n_symb; j++)
-                        metric += m_offset_metrics[i][j][candidate[j]];
-                    if (metric > best_metric) {
-                        best_metric = metric;
-                        block = std::move(candidate);
+                    for (block_decoder::candidate &c : m_block_decoder.decode(m_offset_metrics[i], n_symb - 4, max_blocks)) {
+                        // The same block can be found at several offsets, the highest metric counts
+                        auto same = std::find_if(best.begin(), best.end(), [&c](const block_decoder::candidate &b) { return b.values == c.values; });
+                        if (same == best.end())
+                            best.push_back(std::move(c));
+                        else
+                            same->metric = std::max(same->metric, c.metric);
                     }
+                    std::stable_sort(best.begin(), best.end(), [](const block_decoder::candidate &a, const block_decoder::candidate &b) { return a.metric > b.metric; });
+                    if (best.size() > max_blocks)
+                        best.resize(max_blocks);
                 }
             } else {
                 apply_weights(m_metrics_block);
-                block = m_block_decoder.decode(m_metrics_block, n_symb - 4);
+                best = m_block_decoder.decode(m_metrics_block, n_symb - 4, max_blocks);
             }
             clear_block();
+            return best;
+        }
 
-            std::vector<std::vector<LLR>> LLRs(block.size(), std::vector<LLR>(MAX_SF, 0));
-            for (uint32_t i = 0; i < block.size(); i++)
+        void fft_demod_impl::add_decisions(const std::vector<uint32_t> &block, uint32_t n_bits) {
+            for (uint32_t i = 0; i < block.size(); i++) {
+                LLRs_block.emplace_back(MAX_SF, 0);
                 for (uint32_t bit = 0; bit < n_bits; bit++)
-                    LLRs[i][m_sf - 1 - bit] = (block[i] >> ((bit + i) % n_bits)) & 1 ? 1 : -1;  // [MSB ... ... LSB]
-            return LLRs;
+                    LLRs_block.back()[m_sf - 1 - bit] = (block[i] >> ((bit + i) % n_bits)) & 1 ? 1 : -1;  // [MSB ... ... LSB]
+            }
         }
 
         void fft_demod_impl::header_cr_handler(pmt::pmt_t cr) {
@@ -409,6 +413,10 @@ namespace gr {
                     output.clear();
                     LLRs_block.clear();
                     clear_block();
+                    m_n_output = 0;
+                    m_hold_payload = false;
+                    m_first_block.clear();
+                    m_header_nibbles = pmt::to_bool(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("impl_head"), pmt::PMT_F)) ? 0 : 5;
                 } 
                 else
                 {
@@ -417,6 +425,14 @@ namespace gr {
                     m_symb_numb = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("symb_numb"), err));                
                 }
                 m_li_block = is_li_block(tags[0].value);
+                if (!is_header) {
+                    // With a CRC, wait for the whole payload, see crc_correction
+                    const int pay_len = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("pay_len"), pmt::from_long(0)));
+                    m_hold_payload = !m_first_block.empty() && !m_li_block && m_cr >= 1 && m_cr <= 4 && pay_len > 0 &&
+                                     pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("crc"), pmt::from_long(0)));
+                    if (m_hold_payload)
+                        m_correction.start(m_first_block, m_header_reduced_rate ? m_sf - 2 : m_sf, m_header_nibbles, m_ldro ? m_sf - 2 : m_sf, pay_len);
+                }
                 if (m_li_block)
                 {
                     m_li = li_block_layout(tags[0].value, m_sf);
@@ -431,7 +447,7 @@ namespace gr {
                 // Long interleaving has another code, and CR 4/4 has none
                 const bool block_decoding = m_soft_decoding && !m_li_block && (is_header || (m_cr >= 1 && m_cr <= 4));
                 const size_t pending = block_decoding ? m_noise_block.size() : m_soft_decoding ? LLRs_block.size() : output.size();
-                if (pending + 1 >= block_size && (uint32_t)noutput_items < block_size)
+                if (pending + 1 >= block_size && (uint32_t)noutput_items < block_size && !m_hold_payload)
                     return 0;
 
                 if (tags.size()){
@@ -441,10 +457,24 @@ namespace gr {
 
                 m_reduced_rate = m_li_block ? m_li.symbol_bits(m_li_symb_cnt++) < m_sf
                                             : is_header ? m_header_reduced_rate : m_ldro;
-                if (block_decoding) {
+                if (m_n_output > 0) {
+                    // The rest of the frame is still to be written
+                } else if (block_decoding) {
                     add_metrics(in);
-                    if (m_noise_block.size() == block_size)
-                        LLRs_block = decode_block();
+                    if (m_noise_block.size() == block_size) {
+                        std::vector<block_decoder::candidate> best = decode_block(m_hold_payload ? crc_correction::N_CANDIDATES : 1);
+                        const uint32_t n_bits = m_reduced_rate ? m_sf - 2 : m_sf;
+                        if (m_hold_payload) {
+                            m_correction.add_block(std::move(best));
+                            if (8 + m_correction.size() * block_size >= m_symb_numb)
+                                for (const std::vector<uint32_t> &block : m_correction.finish())
+                                    add_decisions(block, n_bits);
+                        } else {
+                            add_decisions(best[0].values, n_bits);
+                            if (is_header)
+                                m_first_block = std::move(best[0].values);
+                        }
+                    }
                 } else if (m_soft_decoding) {
                     LLRs_block.push_back(get_LLRs(in));  // Store 'sf' LLRs
                 } else {                                 // Hard decoding
@@ -452,7 +482,16 @@ namespace gr {
                     output.push_back(bin_to_symbol(get_symbol_val(in)));
                 }
 
-                if (output.size() == block_size || LLRs_block.size() == block_size) {
+                if (m_hold_payload) {
+                    to_output = std::min<size_t>(LLRs_block.size() - m_n_output, noutput_items);
+                    for (int i = 0; i < to_output; i++)
+                        memcpy(out2 + i * MAX_SF, LLRs_block[m_n_output + i].data(), m_sf * sizeof(LLR));
+                    m_n_output += to_output;
+                    if (m_n_output < LLRs_block.size())
+                        return to_output;  // keep the last symbol until everything is written
+                    m_n_output = 0;
+                    LLRs_block.clear();
+                } else if (output.size() == block_size || LLRs_block.size() == block_size) {
                     if (m_soft_decoding) {
                         for (uint32_t i = 0; i < block_size; i++)
                             memcpy(out2 + i * MAX_SF, LLRs_block[i].data(), m_sf * sizeof(LLR));

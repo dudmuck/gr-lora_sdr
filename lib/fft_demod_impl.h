@@ -17,6 +17,7 @@
 #include <gnuradio/io_signature.h>
 #include <gnuradio/lora_sdr/utilities.h>
 #include "block_decoder.h"
+#include "crc_correction.h"
 #include "kiss_fft.h"
 #include <gnuradio/lora_sdr/fft_demod.h>
 
@@ -64,6 +65,11 @@ namespace gr {
       /// Used instead of m_metrics_block at reduced rate: metrics for each offset [offset][symbol][value]
       std::array<std::vector<std::vector<float>>, N_OFFSETS> m_offset_metrics;
       block_decoder m_block_decoder;   ///< Decodes the blocks when soft decoding
+      crc_correction m_correction;     ///< Holds the blocks after the first one until the frame is complete
+      bool m_hold_payload = false;     ///< The current frame goes through m_correction
+      std::vector<uint32_t> m_first_block; ///< Values of the symbols of the first block
+      int m_header_nibbles = 0;        ///< Length of the header in the first block
+      size_t m_n_output = 0;           ///< Symbols of LLRs_block already written, when they don't fit at once
       bool is_header;                  ///< Indicate that the first block hasn't been fully received
       uint32_t block_size;            ///< The number of lora symbol in one block
       bool m_reduced_rate = false;    ///< The current symbol carries sf - 2 bits
@@ -136,10 +142,15 @@ namespace gr {
       void add_metrics(const gr_complex *samples);
 
       /**
-       *  \brief  Decode the block and clear it. The output has the format of get_LLRs(), but contains the decision,
-       *  +1 or -1 for every bit. The Hamming decoder doesn't change it, all code words are valid.
+       *  \brief  Decode the block and clear it. Returns the best blocks, at most max_blocks.
        */
-      std::vector< std::vector<LLR> > decode_block();
+      std::vector<block_decoder::candidate> decode_block(size_t max_blocks);
+
+      /**
+       *  \brief  Add a decoded block to LLRs_block, in the format of get_LLRs(). It contains the decision, +1 or -1
+       *  for every bit. The Hamming decoder doesn't change it, all code words are valid.
+       */
+      void add_decisions(const std::vector<uint32_t> &block, uint32_t n_bits);
 
       /// Forget the symbols of the block
       void clear_block();
