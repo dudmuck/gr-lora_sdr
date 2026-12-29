@@ -211,7 +211,7 @@ class qa_multi_sf(LoraTestCase):
 
     def test_010_channel_filter_default(self):
         """The filter is on by default, but there is nothing to filter when the sampling rate is the bandwidth."""
-        for samp_rate, kwargs, name in ((2 * BW, {}, "fft_filter_ccf"), (BW, {}, "copy"),
+        for samp_rate, kwargs, name in ((2 * BW, {}, "channel_filter"), (BW, {}, "copy"),
                                         (2 * BW, {"channel_filter": False}, "copy")):
             with self.subTest(samp_rate=samp_rate, **kwargs):
                 rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=samp_rate, sfs=(7,), print_rx=False, **kwargs)
@@ -253,6 +253,28 @@ class qa_multi_sf(LoraTestCase):
             with self.subTest(soft_decoding=soft_decoding):
                 frames, _ = self._receive_multi(np.concatenate(samples), 0, snr=-16, sfs=sfs, soft_decoding=soft_decoding)
                 self.assertEqual(set(self.n_corrected), set(sfs) if soft_decoding else set())
+
+    def test_013_weak_frames_beside_the_channel(self):
+        """After the preamble, each receiver has a filter around the carrier of its frame. With the first filter alone, a
+        part of the signal is missing."""
+        samp_rate, n_frames, rng = 4 * BW, 200, np.random.default_rng(1)
+        samples = [np.zeros(3000)]
+        frames = {sf: amplitude * self._frame(f"SF{sf} off channel", sf, samp_rate=samp_rate)
+                  for sf, amplitude in ((6, 10 ** (5.5 / 20)), (8, 1))}
+        for _ in range(n_frames):
+            for sf, frame in frames.items():
+                offset = rng.choice((-1, 1)) * rng.uniform(0.18, 0.22)
+                samples += [frame * np.exp(2j * np.pi * offset * BW / samp_rate * np.arange(len(frame))),
+                            np.zeros(3000 + rng.integers(1000))]
+        samples = np.concatenate(samples)
+        for invert_iq in False, True:
+            with self.subTest(invert_iq=invert_iq):
+                # as in test_009, for the clock offset
+                received, _ = self._receive_multi(samples.conj() if invert_iq else samples, 0, snr=-19, samp_rate=samp_rate,
+                                                  sfs=tuple(frames), soft_decoding=True, center_freq=4000000000,
+                                                  invert_iq=invert_iq)
+                for sf in frames: # 80 to 101 with the first filter alone
+                    self.assertGreater(received.count((sf, 1, True, f"SF{sf} off channel")), 112)
 
 
 if __name__ == "__main__":

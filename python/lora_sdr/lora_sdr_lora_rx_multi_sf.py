@@ -3,9 +3,10 @@
 #
 
 import pmt
-from gnuradio import blocks, filter, gr
+from gnuradio import blocks, gr
 from gnuradio.filter import firdes
 
+from . import lora_sdr_python as lora_sdr
 from .lora_sdr_lora_rx import lora_sdr_lora_rx
 
 CODING_RATES = ("4/4", "4/5", "4/6", "4/7", "4/8", "4/5 LI", "4/6 LI", "4/8 LI")
@@ -67,9 +68,11 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
     spreading factors can overlap in time. All other parameters are those of lora_sdr_lora_rx, and apply to every
     spreading factor. Tags in the input are ignored.
 
-    channel_filter puts a low-pass filter in front of the receivers. They use only every (samp_rate / bw)-th sample, so
-    without a filter, the noise and all signals in the whole sampled band end up in the channel. Switch it off if the
-    input is filtered already. It has no effect when samp_rate is bw.
+    channel_filter removes noise and other signals beside the channel. The receivers use only every (samp_rate / bw)-th
+    sample, so without a filter, all of that ends up in the channel. To find a frame, all receivers share a fixed filter
+    around the channel. Then each one takes the frame through a narrower filter around its carrier, which can be beside the
+    middle of the channel. Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is
+    bw.
 
     Message ports:
         out: the payload, like lora_sdr_lora_rx
@@ -95,15 +98,19 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
         self.message_port_register_hier_out("pdu")
 
         # frame_sync needs a whole symbol at a time. With a buffer of our own, the block in front doesn't need a larger one.
-        if channel_filter and samp_rate > bw:
-            # A wider filter lets more noise in. A narrower one cuts off a part of the signal, which costs packets when
-            # another spreading factor on the channel is the limit and not the noise. The wide transition loses less than
-            # a steep one when the carrier is off, by up to nearly bw / 4, the most frame_sync can correct.
-            self.input_buffer = filter.fft_filter_ccf(1, firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw))
+        channel_filter = channel_filter and samp_rate > bw
+        if channel_filter:
+            # The filter to find a frame. A wider one lets more noise in. A narrower one cuts off a part of the signal,
+            # which costs packets when another spreading factor on the channel is the limit and not the noise. The wide
+            # transition loses less than a steep one when the carrier is off, by up to nearly bw / 4, the most frame_sync
+            # can correct. The second output is the unfiltered signal for the filter around the carrier in frame_sync.
+            self.input_buffer = lora_sdr.channel_filter(firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw))
         else:
             self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
         # The port is needed: without it, the call has no effect on a block with any number of outputs.
-        self.input_buffer.set_min_output_buffer(0, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
+        ports = range(1 + channel_filter)
+        for port in ports:
+            self.input_buffer.set_min_output_buffer(port, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
         # A new_frame tag sets the spreading factor of frame_sync, but here each receiver has to keep its own.
         self.input_buffer.set_tag_propagation_policy(gr.TPP_DONT)
         self.connect(self, self.input_buffer)
@@ -120,8 +127,9 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             rx = lora_sdr_lora_rx(center_freq=center_freq, bw=bw, cr=cr, has_crc=has_crc, impl_head=impl_head,
                                   pay_len=pay_len, samp_rate=samp_rate, sf=sf, sync_word=sync_word,
                                   soft_decoding=soft_decoding, ldro_mode=ldro_mode, print_rx=[False, False],
-                                  legacy_sf56=legacy_sf56, invert_iq=invert_iq)
+                                  legacy_sf56=legacy_sf56, invert_iq=invert_iq, unfiltered_input=channel_filter)
             self.receivers[sf] = rx
-            self.connect(self.input_buffer, rx)
+            for port in ports:
+                self.connect((self.input_buffer, port), (rx, port))
             self.msg_connect((rx, "out"), (self.collector, "out"))
             self.msg_connect((rx, "pdu"), (self.collector, "pdu"))

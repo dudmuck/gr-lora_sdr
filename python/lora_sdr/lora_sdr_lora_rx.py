@@ -23,12 +23,16 @@ class lora_sdr_lora_rx(gr.hier_block2):
     to find a frame, and then a narrower one around the carrier of the frame, which can be beside the middle of the channel.
     Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is bw. The last frame of a
     recording needs about 30 chips after its end, which the filters hold back.
+
+    unfiltered_input adds a second input, for several receivers behind one block channel_filter: the first input is its
+    filtered signal, the second one its unfiltered signal. Each receiver then has a narrow filter of its own around the
+    carrier, as with channel_filter.
     """
 
-    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False):
+    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False, unfiltered_input=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx",
-                gr.io_signature(1, 1, gr.sizeof_gr_complex*1),
+                gr.io_signature(1 + unfiltered_input, 1 + unfiltered_input, gr.sizeof_gr_complex*1),
                 gr.io_signature(1, 1, gr.sizeof_char*1),
         )
         self.message_port_register_hier_out("out")
@@ -55,6 +59,8 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.channel_filter = channel_filter
         if legacy_sf56 and sf < 7 and (not impl_head or cr > 4):
             raise ValueError("legacy_sf56 needs an implicit header and a coding rate of 0 to 4 at SF5 and SF6")
+        if channel_filter and unfiltered_input:
+            raise ValueError("unfiltered_input is for a signal that is filtered already, so channel_filter has to be off")
 
 
         ##################################################
@@ -95,6 +101,8 @@ class lora_sdr_lora_rx(gr.hier_block2):
                 self.connect((self.channel_filter_0, port), (self.lora_sdr_frame_sync_0, port))
         else:
             self.connect((self, 0), (self.lora_sdr_frame_sync_0, 0))
+            if unfiltered_input:
+                self.connect((self, 1), (self.lora_sdr_frame_sync_0, 1))
 
 
     def get_bw(self):

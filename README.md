@@ -76,7 +76,7 @@ With an implicit header at SF12, the SX1262 we tested read the first payload sym
 
 Use soft-decision decoding (`soft_decoding`), which is off by default. With it, blocks at coding rates 4/5 to 4/8 are decoded as a whole.
 
-The receivers use only every n-th sample when the sampling rate is n times the bandwidth. Without a filter, the noise and all signals in the whole sampled band therefore end up in the channel. A low-pass filter in front of them prevents that. It is on by default; switch it off with _Channel filter_ (`channel_filter`) if the input is filtered already. Its effect with recorded frames of an LR1110 and an LR2021 at 125 kHz and 500 kS/s, simulated:
+The receivers use only every n-th sample when the sampling rate is n times the bandwidth. Without a filter, the noise and all signals in the whole sampled band therefore end up in the channel. A low-pass filter in front of them prevents that. After the preamble, each receiver uses a narrower one around the carrier of its frame. Both are on by default, so don't filter the input to the channel yourself; they can be switched off with _Channel filter_ (`channel_filter`). The effect of the first one with recorded frames of an LR1110 and an LR2021 at 125 kHz and 500 kS/s, simulated:
 - White noise: SF5 to SF12 need 5.6 to 6.0 dB less signal. With a carrier 28 kHz off, close to the limit of a quarter of the bandwidth, the gain at SF7 and SF10 is 4 to 5 dB.
 - A signal 200 kHz away: all frames received when it is 42 dB stronger. Without the filter, 6 to 18 dB are enough to lose them all.
 - Frames with other spreading factors on the same channel: no change.
