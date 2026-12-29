@@ -2,19 +2,19 @@
 
 **Snapshot date** — 2026-12-28
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which receives practically the same packets as the current version except at SF11 and SF12, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: 1,226 instead of 1,102 of 1,620 weak packets from a live recording arrive. This hasn't been tested live yet.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `0ad21f9` | 106/106 | `fork/multi-sf-better-sync` is the same |
-| `better-sync` (fixed SF) | `75ea904` | 95/95 | `fork/better-sync` is the same |
+| `multi-sf-better-sync` | `277012b` | 110/110 | was at `babb7c1`, without the second attempt |
+| `better-sync` (fixed SF) | `e87b64e` | 99/99 | was at `be00eed`, without the second attempt |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is the same |
 
-Remote tips were checked with `git ls-remote` on 2026-12-28 at 18:47. `multi-sf-better-sync` was pushed together with this document. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-28 at 20:50, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is the same as upstream's `master` (`9b51855`). Its four latest commits are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -69,28 +69,29 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `9240820` | No more samples are read in front of the input, see [below](#fixed-read-in-front-of-the-input-9240820). The fix is `c722b58` on `multi-sf-rx` and `f82f4bc` on `sf5-sf6`. |
 | `a39ffb1` | A very short packet no longer stops the receiver, see [below](#fixed-stop-after-a-very-short-packet-a39ffb1). |
 | `0ad21f9` | Merge of `better-sync` with `8013afb`: soft decoding with one common offset per block at SF11 and SF12, see [below](#common-offset-at-sf11-and-sf12-0ad21f9). |
+| `277012b` | Merge of `better-sync` with `e87b64e`: second attempt when the CRC is wrong, see [below](#second-attempt-after-a-wrong-crc-277012b). Needs `soft_decoding=True`. |
 
-## Full receiver (`0ad21f9`)
+## Full receiver (`277012b`)
 
 Both versions got the same signals, with soft decoding and the channel filter. The [performance report](docs/multi_sf_performance.html) has the details.
 
-| Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`0ad21f9`) |
+| Experiment | `multi-sf-rx` (`397c39b`) | `multi-sf-better-sync` (`277012b`) |
 |---|---:|---:|
-| SNR for 90% reception, SF7 / SF12 | −9.1 / −22.5 dB | −9.6 / −22.9 dB |
-| Simulated overlaps, 56 ordered SF pairs at five levels, of 41,160 | 28,631 | 31,007 |
+| SNR for 90% reception, SF7 / SF12 | −9.1 / −22.5 dB | −9.7 / −23.0 dB |
+| Simulated overlaps, 56 ordered SF pairs at five levels, of 41,160 | 28,631 | 31,455 |
 | Stronger packets in these overlaps, of 183,140 | 183,137 | 183,134 |
-| All eight SFs at random times, two packets on air on average, lost | 4.3% | 2.5% |
+| All eight SFs at random times, two packets on air on average, lost | 4.3% | 2.2% |
 | Recordings, one packet at a time, of 624 | 624 | 624 |
-| Recorded overlaps, weaker packets, of 1,230 | 1,003 | 1,062 |
+| Recorded overlaps, weaker packets, of 1,230 | 1,003 | 1,082 |
 | TX `0x12`, six foreign RX words during overlaps, of 98,784 | 12 | 9 |
 | Noise alone for 60 minutes, frames with a bad CRC (none passed) | 2 | 2 |
-| Incorrect payloads that passed CRC, sensitivity runs, of 15,120 | 8 | 3 |
-| Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 7 |
-| CPU load at 125 kHz, noise / traffic, in % of one core | 8 / 13 | 2 / 8 |
+| Incorrect payloads that passed CRC, sensitivity runs, of 15,120 | 8 | 5 |
+| Incorrect payloads that passed CRC, overlap runs, of 41,160 | 5 | 12 |
+| CPU load at 125 kHz, noise / traffic, in % of one core | 8 / 12 | 2 / 7 |
 
-Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.1 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed on the fast cores. At the pace of a radio and on all cores, it was about 22% in noise and 37% with traffic (`2ac8490`), mainly because the CPU runs at a lower clock then, see [below](#cpu-load-at-the-pace-of-a-radio).
+Sensitivity improved by 0.4 to 0.7 dB. The tolerance to a stronger packet of another SF improved by up to 1.2 dB and got worse in none of the 56 pairs. The CPU load is for a file processed at full speed on the fast cores. At the pace of a radio and on all cores, it was about 22% in noise and 37% with traffic (`2ac8490`), mainly because the CPU runs at a lower clock then, see [below](#cpu-load-at-the-pace-of-a-radio).
 
-At 1 MHz bandwidth, the load for a file is 19% in noise and 60% with traffic, compared with 69% and 103% for `multi-sf-rx`. On all cores, traffic takes 71%. At the pace of a radio, it was 82% and 193% (`2ac8490`).
+At 1 MHz bandwidth, the load for a file is 18% in noise and 55% with traffic, compared with 66% and 96% for `multi-sf-rx`. On all cores, traffic took 71% instead of 60% with `0ad21f9`. At the pace of a radio, it was 82% and 193% (`2ac8490`).
 
 ## Live test (`a944ab9`)
 
@@ -103,7 +104,7 @@ On 2026-12-27, an LR2021 sent through cable and a step attenuator to a LimeSDR, 
 | Weak packets, coding rate 4/5, three levels per SF, of 1,620 | 672 | 1,059 |
 | Real noise for 97 seconds, frames | not run | 0 |
 
-`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live. With the later phase check (`1c148ce`), 1,078 of them arrive, and with the common offset (`0ad21f9`) 1,102.
+`multi-sf-better-sync` received live. `multi-sf-rx` (`6a0916f`) got the recordings of the same signals. Replaying the weak packets through `multi-sf-better-sync` gave the same result as live. With the later phase check (`1c148ce`), 1,078 of them arrive, with the common offset (`0ad21f9`) 1,102, and with the second attempt (`277012b`) 1,226.
 
 - **Gain near the limit:** 1.0 dB on average (95% confidence ±0.1 dB). The simulation shows less, 0.4 to 0.6 dB, but it mixes all coding rates. With 4/5 only, earlier tests with a fixed SF also showed about 1 dB. SF5 was too weak for a good comparison, because the attenuator stayed at 40 dB or more.
 - **CPU load:** 24% of a core at 125 kHz and 89% at 1 MHz, with packets on air about half and a tenth of the time.
@@ -130,7 +131,7 @@ On 2026-12-27, an LR1110 and an LR2021 sent at the same time through a splitter 
 - **500 kHz bandwidth, 2 MS/s:** all 220 weaker and 4,949 stronger packets arrived in four pairs below the limits. The LR1110 can't use 1 MHz at 915 MHz.
 - **1 MHz without pauses:** all 4,514 packets of the LR2021 alone arrived. The load was 119% of a core, including tuning to the channel and recording.
 - **Foreign packets:** receivers with six other sync words accepted 9 of 7,440 weaker packets, compared with 2 for `multi-sf-rx`, and none of the stronger ones.
-- **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted. With the common offset (`0ad21f9`), 1,015 weaker packets arrive, and the rest is the same.
+- **With the later phase check (`1c148ce`):** from the same recording, 1,011 weaker and all stronger packets arrive, and 1 foreign packet is accepted. With the common offset (`0ad21f9`), 1,015 weaker packets arrive, and with the second attempt (`277012b`) 1,046. The rest is the same.
 
 ### Short repeat with a later version (`2ac8490`)
 
@@ -149,7 +150,7 @@ In the evening of 2026-12-27, the same setup was used again at 125 kHz, with bot
 | SF6 under SF10 | 9.1 dB | 60 | 58 |
 | All |  | 490 | 445 |
 
-- **Comparison:** the simulation predicts 449. The version of the midday test (`617920d`) gets 444 from the same recording.
+- **Comparison:** the simulation predicts 449. The version of the midday test (`617920d`) gets 444 from the same recording, and `277012b` 467.
 - **Stronger packets:** all 1,783 arrived. No samples were lost, and the load was 26% of a core.
 - **Foreign packets:** receivers with six other sync words accepted 2 of 2,940 weaker packets, and also 2 with `617920d`. That is too few to compare the versions. All four were in the SF5 run with 64 preamble symbols, but a simulation shows no effect of the preamble length: 7 of 10,000 with 12 symbols and 6 of 10,000 with 64.
 
@@ -206,6 +207,7 @@ On 2026-12-28, the LR2021 sent weak packets through the splitter and the attenua
 | SF12 under SF7, 23.3 to 25.4 dB stronger | 120 | 83 | 100 |
 
 - **Gain:** 0.66 dB with weak packets (95% confidence 0.53 to 0.82 dB), 0.79 dB at SF11 and 0.54 dB at SF12. Only one packet, during an overlap, arrived with `afd672a` but not with `0ad21f9`.
+- **With the second attempt (`277012b`):** 509 of the 660 packets in the table arrive from the recording, compared with 480 with `0ad21f9`.
 - **Stronger packets:** all 3,715 arrived with both versions. No samples were lost, and the load was 21 to 28% of a core.
 - **Foreign packets:** receivers with six other sync words accepted none of the packets during overlaps.
 - **Wrong payloads with a valid CRC:** one with each version, wrong in the last byte only, see [below](#wrong-payloads-with-a-valid-crc).
@@ -317,6 +319,28 @@ The carrier and the clock drift slowly, so all symbols of a block have about the
 - **Live test:** 0.66 dB better with weak packets at coding rate 4/5, see [above](#live-test-at-sf11-and-sf12-0ad21f9). A strong drift hasn't been tested live.
 - **Test:** 007 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py).
 
+## Second attempt after a wrong CRC (`277012b`)
+
+Near the sensitivity limit, usually only one block of a damaged payload is wrong, and the right one had almost the same metric. With soft decoding, `fft_demod` now holds the payload blocks of a packet with CRC until its end. If the CRC is wrong, `crc_correction` in [crc_correction.cc](lib/crc_correction.cc) replaces one block by one of its 16 best candidates, if the CRC fits then. The change is `e87b64e` on `better-sync`.
+
+| Same signals before and after | Sent | `babb7c1` | `277012b` | Wrong payload with a valid CRC |
+|---|---:|---:|---:|---:|
+| Simulated in noise | 15,120 | 11,732 | 11,976 | 3 → 5 |
+| Simulated under a stronger packet of another SF | 41,160 | 31,007 | 31,455 | 7 → 12 |
+| Simulated, all eight SFs at random times | 128,597 | 91,017 | 92,759 | 14 → 20 |
+| Recording of the weak live packets | 1,620 | 1,102 | 1,226 | 0 → 1 |
+| Recording of the live overlaps, weaker packets | 1,240 | 1,015 | 1,046 | 0 → 0 |
+| Recording of the live test at SF11 and SF12 | 660 | 480 | 509 | 1 → 2 |
+
+- **Where the gain is:** mostly below the level for 90% reception, which hardly changes in this simulation because it mixes all coding rates. For one SF at 4/5, the level for 10% loss improves by 0.3 to 0.5 dB (SF7 to SF12), at 4/6 by 0.4 dB, and at 4/7 and 4/8 by less than 0.1 dB. SF5 gains most in the live recording, 58 instead of 25 of 300.
+- **Nothing lost:** each recording and each simulated level has at least as many right packets as before. Stronger packets, foreign packets and noise give the same results.
+- **More wrong payloads:** every attempt is another chance for a wrong payload to pass the CRC. In the simulations, there are 13 more for 2,434 more right packets. Nearly all of them are wrong in the last two bytes only, see [below](#wrong-payloads-with-a-valid-crc).
+- **Rules against that:** nothing is replaced when there are as many close candidates as in noise, or when a second one that fits is about equally good. At the end of a packet, the list of candidates must also be long enough to see such a second one.
+- **CPU load:** 7.3 → 6.9% at 125 kHz and 59 → 55% at 1 MHz, traffic from a file. The payload is now passed on in one piece, so the blocks after `fft_demod` wake up less often. The attempts themselves take no measurable time.
+- **Unchanged:** hard decoding, packets without a CRC, 4/4 and long interleaving.
+- **Limits:** only one block can be replaced. The output doesn't tell whether a packet was corrected. Not tested live.
+- **Tests:** 008 to 010 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py) and 010 in [qa_weak_frames.py](python/lora_sdr/qa_weak_frames.py).
+
 ## Hang at SF5 and SF6 on other branches (`c10db2c`)
 
 This branch and `sf5-sf6` aren't affected. Upstream `master` and `long-interleaving` stopped working at the first frame with an explicit header at SF5 or SF6. The first block has only 3 or 4 codewords there, but the header needs 5. `header_decoder` then published an invalid header again and again without consuming anything. It fully loaded a CPU core and used 150 to 350 MB more memory per second.
@@ -341,7 +365,7 @@ Work is in million clock cycles per second of signal, accurate to about 10%. The
 - **Counter-test:** with all threads on two cores, these ran at about 3 GHz, and traffic at 1 MHz took 77 to 84% at the pace of a radio, as with a file.
 - **Extra work:** each portion of samples wakes up all receivers. At 125 kHz, portions of 8 to 16 ms instead of 2 ms save 19 to 25%. At 1 MHz, portions above 2 ms save nothing more.
 - **Not worth a change:** `set_min_noutput_items` at the input filter doesn't collect larger portions. A block that does would add delay and could lose the end of a file.
-- **Reserve:** use the speed with a file, about 13 times real time with traffic at 1 MHz on the fast cores (`0ad21f9`).
+- **Reserve:** use the speed with a file, about 13 times real time with traffic at 1 MHz on the fast cores (`277012b`).
 
 ## Wrong payloads with a valid CRC
 
@@ -349,7 +373,8 @@ This is a property of LoRa's CRC, not a fault of the receiver. The CRC is calcul
 
 - **Check:** all 51 wrong payloads of the simulated runs with `2ac8490` and `397c39b` were compared with the sent packets. In 50 of them, only the last two bytes are wrong, mostly by one or two bits. As their CRC was accepted, the received CRC must have the same wrong bits.
 - **The other one:** it has three wrong bytes in the middle, at SF5. That fits chance: a 16-bit CRC misses 1 in 65,536, and 39,590 frames had a wrong CRC.
-- **Frequency:** about 1 for every 800 frames with a wrong CRC, so mainly with very weak or disturbed packets. The differences between the versions (5 and 8, 9 and 5) are small counts of this effect.
+- **Frequency:** about 1 for every 800 frames with a wrong CRC, so mainly with very weak or disturbed packets. The differences between these two versions (5 and 8, 9 and 5) are small counts of this effect.
+- **With the second attempt (`277012b`):** more of them pass, 37 instead of 24 of 184,877 simulated packets, while 2,434 more are right. Of the 13 additional ones, 11 are wrong in the last two bytes only.
 - **Consequence:** the receiver can't detect this with the CRC alone. Applications that can't accept it need a check of their own in the payload.
 
 ## Fixed loss at the end of a file
@@ -443,9 +468,9 @@ With TX `0x12` during stronger packets of another SF, 9 of 98,784 came through, 
 | `397c39b` | 1 | 1 | 3 | 5 | 2 | 0 |
 | `590a9a4`, without a working check | 11 | 21 | 30 | 27 | 8 | 0 |
 | `a944ab9`, comparing the power only (`02b4d52`) | 4 | 6 | 7 | 11 | 5 | 0 |
-| `2ac8490` and `0ad21f9`, with the phase (`d0f6b2b`) | 2 | 0 | 6 | 1 | 0 | 0 |
+| `2ac8490` to `277012b`, with the phase (`d0f6b2b`) | 2 | 0 | 6 | 1 | 0 | 0 |
 
-Of the 9, 7 were at SF5 and 2 at SF10. None of the 439,968 stronger packets was accepted. The results per SF pair are in `multi_sf_report/0ad21f9/x.jsonl`. `0535ac9` had caused the increase: it finds the sync word and the downchirps together, but the check after it was ignored.
+Of the 9, 7 were at SF5 and 2 at SF10. None of the 439,968 stronger packets was accepted. The results per SF pair are in `multi_sf_report/277012b/x.jsonl`. `0535ac9` had caused the increase: it finds the sync word and the downchirps together, but the check after it was ignored.
 
 In the live tests, 1 of 7,440 (recording) and 2 of 2,940 came through. Test every further change against foreign words and own packets on the same signals, as a stricter rule costs own packets.
 
@@ -477,11 +502,11 @@ Start with SF5 under SF6, seed 714, flat gain, RX `0x22`. Payload indices 17 and
 
 Start in [fft_demod_impl.cc](lib/fft_demod_impl.cc) and [hamming_dec_impl.cc](lib/hamming_dec_impl.cc). Compare each collided packet to its clean counterpart. Measure correct-bin rank, header validity, soft-bit confidence and codeword score gaps. Test whether estimating structured interference across FFT bins improves likelihoods. Global LLR clipping gave no gain in the earlier 1,680-attempt subset. Keep synchronization fixed during decoder comparisons, and score every experiment against the exact transmitted bytes, because [wrong payloads can pass the CRC](#wrong-payloads-with-a-valid-crc).
 
-### 3. Evaluate CRC-aided list decoding cautiously
+### 3. Test the second attempt live and mark corrected packets
 
-An offline experiment at `546430a` retried one runner-up Hamming codeword at a time at the eight least-confident payload positions, keeping received CRC bytes fixed. It recovered 67 additional correct payloads from 600 CRC failures, **but also accepted one incorrect correction**. The false case was SF9 under SF7 at +18 dB, seed 172, CR 4/7, packet #070. It was the first-ranked retry.
+The [second attempt](#second-attempt-after-a-wrong-crc-277012b) has only been tested with recordings and simulations. A live test near the limit would confirm the gain. The `frame_info` tag and the `pdu` message could also tell whether a packet was corrected, so that applications can treat such packets with more care.
 
-Keep this experimental. Check exact transmitted bytes independently of the CRC, quantify false corrections on held-out corrupt packets, preserve original CRC status and flag any corrections. Leave packets without CRC and packets already passing CRC unchanged.
+An earlier offline experiment at `546430a` replaced single Hamming codewords at the eight least-confident payload positions. It recovered 67 more packets from 600 CRC failures, but also accepted one wrong one. Replacing whole blocks and rejecting unclear cases gives a better ratio. Keep checking every change against the exact transmitted bytes, on held-out signals.
 
 ### 4. Extend the test with automatic gain
 
@@ -497,7 +522,10 @@ Paths below are relative to the sibling capture directory. The review's temporar
 
 | Path | Contents |
 |---|---|
-| `multi_sf_report/README.txt`, `multi_sf_report/0ad21f9/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/README.txt`, `multi_sf_report/277012b/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/second_attempt/` | `277012b`: comparison before and after the merge, scripts and results. Start with `README.txt` |
+| `tools/sens/analysis/retry/` | `e87b64e`: choice of the rules, simulations with random contents and damaged packets for one SF. Start with `README.txt` |
+| `multi_sf_report/0ad21f9/` | Report and raw results of the version before the second attempt |
 | `multi_sf_report/common_offset/` | `0ad21f9`: comparison before and after the merge, scripts and results. Start with `README.txt` |
 | `multi_sf_report/2ac8490/` | Report and raw results of the version before the common offset |
 | `multi_sf_report/1c148ce/` | The same for the version before the limit of the pattern search |
