@@ -31,6 +31,7 @@ void bind_frame_sync(py::module& m);
 void bind_frame_tx(py::module& m);
 void bind_gray_demap(py::module& m);
 void bind_channel_filter(py::module& m);
+void bind_channel_selector(py::module& m);
 void bind_gray_mapping(py::module& m);
 void bind_hamming_dec(py::module& m);
 void bind_hamming_enc(py::module& m);
@@ -79,6 +80,7 @@ PYBIND11_MODULE(lora_sdr_python, m)
     bind_frame_tx(m);
     bind_gray_demap(m);
     bind_channel_filter(m);
+    bind_channel_selector(m);
     bind_gray_mapping(m);
     bind_hamming_dec(m);
     bind_hamming_enc(m);

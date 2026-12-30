@@ -24,4 +24,5 @@ except ModuleNotFoundError:
 from .lora_sdr_lora_tx import lora_sdr_lora_tx
 from .lora_sdr_lora_rx import lora_sdr_lora_rx
 from .lora_sdr_lora_rx_multi_sf import lora_sdr_lora_rx_multi_sf
+from .lora_sdr_lora_rx_multi_channel import lora_sdr_lora_rx_multi_channel
 from .lora_sdr_soapy_radio import lora_sdr_soapy_radio

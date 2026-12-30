@@ -21,6 +21,7 @@ list(APPEND lora_sdr_sources
     dewhitening_impl.cc
     gray_demap_impl.cc
     channel_filter_impl.cc
+    channel_selector_impl.cc
     gray_mapping_impl.cc
     hamming_dec_impl.cc
     hamming_enc_impl.cc

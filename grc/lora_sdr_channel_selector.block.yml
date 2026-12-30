@@ -1,0 +1,50 @@
+id: lora_sdr_channel_selector
+label: Channel selector
+category: '[LoRa_RX]'
+
+parameters:
+-   id: samp_rate
+    label: Sampling rate
+    dtype: real
+    default: samp_rate
+-   id: offset
+    label: Middle of the channel (Hz)
+    dtype: real
+    default: '0'
+-   id: decimation
+    label: Decimation
+    dtype: int
+    default: '8'
+-   id: taps
+    label: Taps
+    dtype: real_vector
+    default: firdes.low_pass(1, samp_rate, 125e3, 62.5e3, window.WIN_BLACKMAN)
+
+inputs:
+-   domain: stream
+    dtype: complex
+
+outputs:
+-   domain: stream
+    dtype: complex
+
+templates:
+    imports: |-
+        import gnuradio.lora_sdr as lora_sdr
+        from gnuradio.fft import window
+        from gnuradio.filter import firdes
+    make: lora_sdr.channel_selector(${samp_rate}, ${offset}, ${decimation}, ${taps})
+asserts:
+- ${ decimation > 0 }
+- ${ len(taps) % 2 == 1 }
+
+documentation: |-
+    Takes one channel out of a signal with several channels: shifts it to 0 Hz, filters it and reduces the sampling rate.
+    The same as a Frequency Xlating FIR Filter, but each rx_time tag gets the time of the output sample it moves to, with the delay of the filter. Other tags are not passed on.
+        Parameters:
+            samp_rate: sampling rate of the input in Hz
+            offset: middle of the channel in the input in Hz, can be negative
+            decimation: number of input samples for each output sample
+            taps: symmetrical taps of the low-pass filter at the sampling rate of the input, an odd number of them
+
+file_format: 1

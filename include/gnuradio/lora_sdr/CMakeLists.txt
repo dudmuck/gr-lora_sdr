@@ -16,6 +16,7 @@ install(FILES
     dewhitening.h
     gray_demap.h
     channel_filter.h
+    channel_selector.h
     gray_mapping.h
     hamming_dec.h
     hamming_enc.h

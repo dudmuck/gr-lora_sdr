@@ -47,6 +47,7 @@ In the GNU Radio implementation of the LoRa Tx and Rx chains the user can choose
 	- Bandwidths of 203.125, 406.25 and 812.5 kHz, and inverted IQ***
 	- Utilisation of soft-decision decoding for improved performances
 	- Reception of several spreading factors at the same time with _LoRa Rx Multi-SF_ (`lora_sdr_lora_rx_multi_sf`)****
+	- Reception of several channels at the same time with _LoRa Rx Multi-Channel_ (`lora_sdr_lora_rx_multi_channel`), see [Several channels](#several-channels)
 
 \* Spreading factors 5 and 6 use the frame format of SX126x, SX128x, LR11xx and LR20xx. The SX127x has another one, for SF6 with an implicit header only: select it with `legacy_sf56`. The two formats are not compatible. Verified in both directions, with payloads up to 255 bytes and low datarate optimisation:
 - The newer format with an SX1262, an LR1110 and an LR2021: coding rates 1 to 7, both header modes
@@ -83,10 +84,23 @@ The receivers use only every n-th sample when the sampling rate is n times the b
 
 Measured sensitivity, overlaps, false packets and CPU load are in [docs/multi_sf_performance.html](docs/multi_sf_performance.html). GitHub shows only its source, so download it and open it in a browser.
 
+### Several channels
+
+`lora_sdr_lora_rx_multi_channel` receives several channels of one radio at the same time, as a gateway does. Each channel has its own frequency, bandwidth and list of spreading factors. For example, the first eight channels of LoRaWAN in the USA and the wide one over the middle of them, with the radio at 903 MHz and 2 MS/s:
+
+```python
+channels = [(902.3e6 + 200e3 * i, 125000, (7, 8, 9, 10)) for i in range(8)] + [(903e6, 500000, (8,))]
+receiver = lora_sdr.lora_sdr_lora_rx_multi_channel(2e6, 903e6, channels, sync_word=[0x34], soft_decoding=True)
+```
+
+It takes each channel out of the signal with the block `channel_selector` and gives it to a `lora_sdr_lora_rx_multi_sf`. Its message port `pdu` gives the frames of all channels, with the same entries and with `channel`, the position in the list. The sampling rate has to be a multiple of each bandwidth. A radio often has a spurious signal in the middle of its band, so choose a center frequency that isn't in a narrow channel.
+
+Simulated with these nine channels and frames of 23 bytes, about 30 % of the time in each channel: all 457 frames are received with an SNR of 5 dB, and all 339 with -6 dB. Each one comes once, with the right channel. Its end is right within 0.2 µs and 0.7 µs. A frame is still received while another one 200 kHz beside it is 55 dB stronger. The receiver takes 0.43 cores of a desktop CPU when a file is processed as fast as possible. At the pace of a radio, it is 1.4 to 1.9 cores, because the CPU has to wake up the blocks again and again. The signal is processed in portions of 4 ms, so a frame at the end of a file needs 5 ms of signal behind it. Not tested with a radio so far.
+
 ### Time of a frame
 
 The PDUs of the receivers and the tags of their output tell when a frame ended, so that an answer can be sent at the right time:
-- `end_sample`: end of the last symbol, as a position in the input of the receiver, in samples with a fraction. The delay of the channel filter is taken into account, but not the one of other filters in front of the receiver.
+- `end_sample`: end of the last symbol, as a position in the input of the receiver, in samples with a fraction. The delay of the channel filter and of `lora_rx_multi_channel` is taken into account, but not the one of other filters in front of the receiver.
 - `end_time`: the same as whole seconds and fraction of a second, in the time of the radio. It is only there if the source sets the tag `rx_time`, as the UHD and Soapy sources do at the start when the radio has a clock. After lost samples, the time is wrong until the source sets the tag again. The Soapy source only does this when the driver reports an overflow. The driver of the LimeSDR doesn't, so the time stays wrong until the flowgraph is restarted. The block `lora_sdr_soapy_radio` sets the tag after each gap.
 - `snr`: signal-to-noise ratio of the preamble in dB, in the bandwidth of the signal
 - `power`: power of the preamble in dB, 0 for an amplitude of 1. For the power at the antenna, add the gain of the radio, which has to be constant.

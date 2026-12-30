@@ -59,7 +59,8 @@ class _frame_printer(gr.basic_block):
         crc = "no CRC" if "crc_valid" not in info else "CRC valid" if info["crc_valid"] else "CRC invalid"
         if info.get("crc_corrected"):
             crc += " (second decoding attempt)"
-        print(f"SF{info['sf']}, CR {CODING_RATES[info['cr']]}, {crc}: {payload}", flush=True)
+        channel = f"{info['center_freq'] / 1e6:g} MHz, " if "channel" in info else ""  # only with several channels
+        print(f"{channel}SF{info['sf']}, CR {CODING_RATES[info['cr']]}, {crc}: {payload}", flush=True)
 
 
 class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
