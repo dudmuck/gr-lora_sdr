@@ -104,6 +104,8 @@ def handle_pdu(pdu):
 
 Frames are sent in the order of the messages. Without `tx_time`, a frame is sent as soon as possible.
 
+Measured with a LimeSDR Mini 2 that received its own frames (0.5 to 4 MS/s): the radio itself delays a signal by 96 samples from sending to receiving, and `lora_sdr_soapy_radio` starts that much earlier (`round_trip_delay`). Frames at SF7 and SF10 then started within 1 µs of `tx_time`. The samples have to be at the radio 5 ms before the start from 1 MS/s on (the default of `lead_time`), and 8 ms at 0.5 MS/s. Other radios need their own value for `round_trip_delay`.
+
 With simulated frames and an SNR of 15 dB, at 125 kHz and 250 kS/s, the error is below 1 µs at SF5 to SF11 and below 1.5 µs at SF12. Near the sensitivity limit, it is up to 2 µs. With 168 recorded frames of an LR1110, the end fits the symbol boundaries in the signal within 1.3 µs. The transmitter itself switches off about 38 µs after the last symbol.
 
 ## Reference

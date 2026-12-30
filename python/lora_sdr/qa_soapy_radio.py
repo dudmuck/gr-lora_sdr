@@ -21,6 +21,7 @@ except ImportError:
     from gnuradio import lora_sdr
 
 RATE, PACKET, SECOND = 1000000, 1020, 10 ** 9
+DELAY = 96  # samples from the time for sending to the time when the radio receives the same signal
 TX, RX = 0, 1
 END_BURST, HAS_TIME = 2, 4
 TIMEOUT, TIME_ERROR = -1, -6
@@ -29,7 +30,8 @@ Result = collections.namedtuple("Result", "ret flags timeNs", defaults=(0, 0))
 
 class SimulatedLime:
     """Behaves like the driver of the LimeSDR, see SoapyLMS7/Streaming.cpp and protocols/fifo.h of LimeSuite 23.11, and in real
-    time. air contains the received signal from time 0 on. lost are the numbers of packets that don't arrive."""
+    time. air contains the received signal from time 0 on. lost are the numbers of packets that don't arrive. DELAY and the
+    sample that is lost with odd times are measured with a LimeSDR Mini 2."""
 
     def __init__(self, air=np.zeros(0), lost=()):
         self.air, self.lost, self.calls = air, set(lost), []
@@ -112,14 +114,16 @@ class SimulatedLime:
         return Result(TIME_ERROR if n_late else TIMEOUT)
 
     def sent(self):
-        """[(first tick, samples)] of everything that was sent without a break"""
+        """[(first tick, samples)] of everything that was sent without a break, as the radio itself would receive it"""
         bursts = []
         for tick, samples, _ in self.fifo:
+            tick += DELAY + tick % 2
             if bursts and bursts[-1][0] + len(bursts[-1][1]) == tick:
                 bursts[-1][1].extend(samples)
             else:
                 bursts.append((tick, list(samples)))
-        return [(tick, np.array(samples)) for tick, samples in bursts]
+        # without a zero in front
+        return [(tick + (samples[0] == 0), np.array(samples[int(samples[0] == 0):])) for tick, samples in bursts]
 
 
 def make_tag(offset, key, value):
@@ -205,7 +209,7 @@ class qa_soapy_radio(gr_unittest.TestCase):
 
     def test_003_bursts_at_their_time(self):
         """Every burst is sent complete and starts at its time, rounded to a sample."""
-        starts = [200000, 230000.4, 262040, 400000.5, 450000]  # the third one follows the second one directly
+        starts = [200000, 230000.4, 262040, 400000.5, 450001]  # the third one follows the second one directly, the last one is odd
         lengths = [1020, 32040, 1, 20001, 5000]
         starts[2] = 230000 + lengths[1]
         samples, tags, expected = self._bursts(list(zip(starts, lengths)))

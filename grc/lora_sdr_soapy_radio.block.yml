@@ -64,6 +64,11 @@ parameters:
     dtype: real
     default: '0.005'
     hide: ${ ('part' if transmit else 'all') }
+-   id: round_trip_delay
+    label: Round trip delay (samples)
+    dtype: raw
+    default: None
+    hide: ${ ('part' if transmit else 'all') }
 -   id: packet_size
     label: Samples per read
     dtype: int
@@ -88,7 +93,7 @@ templates:
     make: |-
         lora_sdr.lora_sdr_soapy_radio(device_args=${device_args}, samp_rate=${samp_rate}, rx_freq=${rx_freq}, rx_gain=${rx_gain}, rx_antenna=${rx_antenna},
             rx_bandwidth=${rx_bandwidth}, transmit=${transmit}, tx_freq=${tx_freq}, tx_gain=${tx_gain}, tx_antenna=${tx_antenna}, tx_bandwidth=${tx_bandwidth},
-            length_tag=${length_tag}, lead_time=${lead_time}, packet_size=${packet_size})
+            length_tag=${length_tag}, lead_time=${lead_time}, round_trip_delay=${round_trip_delay}, packet_size=${packet_size})
     callbacks:
     - set_rx_freq(${rx_freq})
     - set_rx_gain(${rx_gain})
@@ -104,7 +109,8 @@ documentation: |-
         Parameters:
             Transmit: otherwise the transmitter of the radio isn't touched
             RX gain: keep it constant to compare the power of frames
-            Lead time: a burst is left out if its first samples come less than this time before tx_time
+            Lead time: a burst is left out if its first samples come less than this time before it has to start. 5 ms are enough for a LimeSDR Mini 2 from 1 MS/s on, 8 ms at 0.5 MS/s.
+            Round trip delay: from tx_time to the time when the radio itself receives the signal. Bursts start earlier by that. None: 96 for the LimeSDR Mini, otherwise 0
             Samples per read: 0 is the right value for the LimeSDR, and otherwise the one that the driver suggests
 
 file_format: 1

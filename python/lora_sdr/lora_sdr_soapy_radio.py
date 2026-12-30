@@ -22,17 +22,18 @@ class _Clock:
 
     def __init__(self, device):
         self.device, self.rate = device, device.getSampleRate(RX, 0)
-        self.sample_time = None  # of any received sample. None as long as there is none
+        self.sample_time = None  # of the first sample in any received packet. None as long as there is none
 
     def now(self):
         """Only while the radio receives: the driver of the LimeSDR sets the time to 0 when it is asked before that."""
         return self.device.getHardwareTime()
 
     def grid(self, time_ns):
-        """Next time that belongs to a sample. The driver rounds to its samples. Without this, it could round the parts of a
-        burst in different directions."""
+        """Next time that belongs to a sample, and if this sample has an odd number, counted from the start of a packet. The
+        driver rounds to its samples. Without this, it could round the parts of a burst in different directions."""
         start = self.sample_time
-        return start + self.duration(self.samples(time_ns - start))
+        n = self.samples(time_ns - start)
+        return start + self.duration(n), n % 2
 
     def samples(self, duration_ns):
         return round(duration_ns * self.rate / SECOND)
@@ -109,10 +110,10 @@ class _Source(gr.sync_block):
 class _Sink(gr.sync_block):
     """Sends bursts at the time of their tx_time tag."""
 
-    def __init__(self, device, clock, length_tag, lead_time):
+    def __init__(self, device, clock, length_tag, lead_time, delay):
         gr.sync_block.__init__(self, "soapy_radio_sink", [np.complex64], None)
         self.device, self.clock, self.length_tag = device, clock, pmt.intern(length_tag)
-        self.lead_time = round(lead_time * SECOND)
+        self.lead_time, self.delay = round(lead_time * SECOND), clock.duration(delay)
         self.stream = device.setupStream(TX, "CF32", [0])
         self.stopped = False
 
@@ -155,14 +156,22 @@ class _Sink(gr.sync_block):
         now, wanted = self.clock.now(), None
         if "tx_time" in tags:
             wanted = pmt.to_uint64(pmt.tuple_ref(tags["tx_time"], 0)) * SECOND + round(pmt.to_double(pmt.tuple_ref(tags["tx_time"], 1)) * SECOND)
-        start = self.clock.grid(max(now + 2 * self.lead_time, self.end_time) if wanted is None else wanted)
+            wanted -= self.delay
+        start, odd = self.clock.grid(max(now + 2 * self.lead_time, self.end_time) if wanted is None else wanted)
         result = "late" if start < now + self.lead_time else "overlap" if start < self.end_time else "sent"
-        report = {"result": result, "tx_time": (start // SECOND, start % SECOND / SECOND), "lead_time": (start - now) / SECOND}
+        tx_time = start + self.delay
+        report = {"result": result, "tx_time": (tx_time // SECOND, tx_time % SECOND / SECOND), "lead_time": (start - now) / SECOND}
         self.start_time, self.n_sent = start if result == "sent" else None, 0
         if result == "sent":
-            self.end_time = start + self.clock.duration(self.left)
+            self.last_end_time, self.end_time = self.end_time, start + self.clock.duration(self.left)
             self.end_host_time = time.monotonic() + (self.end_time - now) / SECOND + 0.02
             self.report = report
+            # The LimeSDR handles samples in pairs. A burst that starts between two of them would be sent one sample later.
+            before = start - self.clock.duration(1)
+            if odd and before >= self.last_end_time:
+                self.start_time = before
+                while not self._write(np.zeros(1, np.complex64), False) and not self.stopped:
+                    pass
         else:
             self.finished.append(report)
             self.logger.warn(f"burst left out: {result}, lead time {report['lead_time'] * 1e3:.1f} ms")
@@ -215,7 +224,11 @@ class lora_sdr_soapy_radio(gr.hier_block2):
         rx_bandwidth, tx_bandwidth: of the analog filters in Hz. The default of the driver if 0.
         transmit: with an input for bursts. Otherwise the transmitter of the radio isn't touched.
         length_tag: name of the tag that starts a burst and tells its number of samples. frame_len comes from lora_tx.
-        lead_time: a burst is left out if its first samples come less than this time before tx_time, in seconds
+        lead_time: a burst is left out if its first samples come less than this time before it has to start, in seconds. Measured
+            with a LimeSDR Mini 2: 5 ms are enough from 1 MS/s on, 8 ms at 0.5 MS/s.
+        round_trip_delay: samples from tx_time to the time when the radio itself receives the signal. Bursts start earlier by that,
+            so that times of received and sent signals fit together. If None, 96 for the LimeSDR Mini (measured with 0.5 to
+            4 MS/s), and otherwise 0.
         packet_size: samples per read. 0 is the right value for the LimeSDR, and otherwise the one that the driver suggests.
         device: an opened SoapySDR.Device to use instead of device_args
 
@@ -229,7 +242,7 @@ class lora_sdr_soapy_radio(gr.hier_block2):
 
     def __init__(self, device_args="driver=lime", samp_rate=1000000, rx_freq=868100000, rx_gain=40, rx_antenna="", rx_bandwidth=0,
                  transmit=False, tx_freq=868100000, tx_gain=0, tx_antenna="", tx_bandwidth=0, length_tag="frame_len", lead_time=0.005,
-                 packet_size=0, device=None):
+                 round_trip_delay=None, packet_size=0, device=None):
         gr.hier_block2.__init__(self, "lora_sdr_soapy_radio", gr.io_signature(int(transmit), int(transmit), gr.sizeof_gr_complex),
                                 gr.io_signature(1, 1, gr.sizeof_gr_complex))
         self.message_port_register_hier_out("tx_status")
@@ -258,7 +271,9 @@ class lora_sdr_soapy_radio(gr.hier_block2):
         self.connect(self.source, self)
         self.msg_connect((self.source, "tx_status"), (self, "tx_status"))
         if transmit:
-            self.source.sink = self.sink = _Sink(device, clock, length_tag, lead_time)
+            if round_trip_delay is None:
+                round_trip_delay = 96 if device.getHardwareKey().startswith("LimeSDR-Mini") else 0
+            self.source.sink = self.sink = _Sink(device, clock, length_tag, lead_time, round_trip_delay)
             self.connect(self, self.sink)
 
     def set_rx_freq(self, rx_freq):
