@@ -241,6 +241,29 @@ class qa_channel_filter(FrameSyncTestCase):
             with self.subTest(sf=sf):
                 self.assertGreaterEqual(n_right, minimum)
 
+    def test_015_pulses_from_the_next_channel(self):
+        """A strong signal there sends a short pulse in here at the end of each chirp. With the same spreading factor, they come
+        as regularly as the upchirps of a preamble, but they aren't one."""
+        payload, sf, n_frames, amplitude = b"LoRa! " * 3, 6, 100, 40
+        n = OS << sf
+        frame, other = (self._frame(text, sf) for text in (payload.decode(), "next"))
+        frame, other = (f[:np.flatnonzero(f)[-1] + 12 * STEPS] for f in (frame, other))
+        for side in -1.2, 1.2:  # in bandwidths
+            rng = np.random.default_rng(sf)
+            samples = np.zeros((n_frames, len(frame) // STEPS + 90 * n), complex)
+            for row in samples:
+                start = rng.integers(2 * n, 3 * n)
+                while start < len(row) - len(other) // STEPS - n:  # one frame after the other
+                    sent = transmit(other, rng.integers(STEPS), side + rng.uniform(-0.03, 0.03))
+                    row[start:start + len(sent)] += amplitude * sent
+                    start += len(sent) + rng.integers(n, 4 * n)
+                sent = transmit(frame, rng.integers(STEPS), rng.uniform(-0.05, 0.05))
+                start = rng.integers(50 * n, 70 * n)
+                row[start:start + len(sent)] += sent
+            data, _, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
+            with self.subTest(side=side):
+                self.assertGreaterEqual(data.count(payload), 97)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_channel_filter)
