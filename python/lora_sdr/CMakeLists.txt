@@ -25,6 +25,7 @@ GR_PYTHON_INSTALL(
     lora_sdr_lora_tx.py
     lora_sdr_lora_rx.py
     lora_sdr_lora_rx_multi_sf.py
+    lora_sdr_soapy_radio.py
     DESTINATION ${GR_PYTHON_DIR}/gnuradio/lora_sdr
 )
 
@@ -58,3 +59,4 @@ GR_ADD_TEST(qa_channel_filter ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modu
 GR_ADD_TEST(qa_crc_verif ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_crc_verif.py)
 GR_ADD_TEST(qa_short_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_short_frames.py)
 GR_ADD_TEST(qa_reception_info ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_reception_info.py)
+GR_ADD_TEST(qa_soapy_radio ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_soapy_radio.py)

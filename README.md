@@ -87,12 +87,12 @@ Measured sensitivity, overlaps, false packets and CPU load are in [docs/multi_sf
 
 The PDUs of the receivers and the tags of their output tell when a frame ended, so that an answer can be sent at the right time:
 - `end_sample`: end of the last symbol, as a position in the input of the receiver, in samples with a fraction. The delay of the channel filter is taken into account, but not the one of other filters in front of the receiver.
-- `end_time`: the same as whole seconds and fraction of a second, in the time of the radio. It is only there if the source sets the tag `rx_time`, as the UHD and Soapy sources do at the start when the radio has a clock. After lost samples, the time is wrong until the source sets the tag again. The Soapy source only does this when the driver reports an overflow. The driver of the LimeSDR doesn't, so the time stays wrong until the flowgraph is restarted.
+- `end_time`: the same as whole seconds and fraction of a second, in the time of the radio. It is only there if the source sets the tag `rx_time`, as the UHD and Soapy sources do at the start when the radio has a clock. After lost samples, the time is wrong until the source sets the tag again. The Soapy source only does this when the driver reports an overflow. The driver of the LimeSDR doesn't, so the time stays wrong until the flowgraph is restarted. The block `lora_sdr_soapy_radio` sets the tag after each gap.
 - `snr`: signal-to-noise ratio of the preamble in dB, in the bandwidth of the signal
 - `power`: power of the preamble in dB, 0 for an amplitude of 1. For the power at the antenna, add the gain of the radio, which has to be constant.
 - `center_freq` and `bw`: parameters of the receiver in Hz
 
-The time is that of the samples and doesn't depend on how long the receiver takes. For example, a LoRaWAN device listens 1 s after the end of its frame:
+The time is that of the samples and doesn't depend on how long the receiver takes. `lora_sdr_soapy_radio(transmit=True)` receives and sends with the same clock. It sends a frame from `lora_tx` at the time in the tag `tx_time` at its first sample (`lora_tx` doesn't set this tag itself), and its message port `tx_status` tells if the frame was in time. For example, a LoRaWAN device listens 1 s after the end of its frame:
 
 ```python
 def handle_pdu(pdu):

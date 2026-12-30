@@ -1,0 +1,110 @@
+id: lora_sdr_soapy_radio
+label: Soapy Radio with Time
+category: '[LoRa_RX]'
+flags: [python, throttle]
+
+parameters:
+-   id: device_args
+    label: Device arguments
+    dtype: string
+    default: driver=lime
+-   id: samp_rate
+    label: Sampling rate
+    dtype: real
+    default: samp_rate
+-   id: rx_freq
+    label: RX frequency
+    dtype: real
+    default: '868100000'
+-   id: rx_gain
+    label: RX gain (dB)
+    dtype: real
+    default: '40'
+-   id: rx_antenna
+    label: RX antenna
+    dtype: string
+    default: ''
+    hide: ${ ('none' if rx_antenna else 'part') }
+-   id: rx_bandwidth
+    label: RX filter bandwidth
+    dtype: real
+    default: '0'
+    hide: ${ ('none' if rx_bandwidth else 'part') }
+-   id: transmit
+    label: Transmit
+    dtype: bool
+    default: 'False'
+-   id: tx_freq
+    label: TX frequency
+    dtype: real
+    default: '868100000'
+    hide: ${ ('none' if transmit else 'all') }
+-   id: tx_gain
+    label: TX gain (dB)
+    dtype: real
+    default: '0'
+    hide: ${ ('none' if transmit else 'all') }
+-   id: tx_antenna
+    label: TX antenna
+    dtype: string
+    default: ''
+    hide: ${ ('part' if transmit else 'all') }
+-   id: tx_bandwidth
+    label: TX filter bandwidth
+    dtype: real
+    default: '0'
+    hide: ${ ('part' if transmit else 'all') }
+-   id: length_tag
+    label: Length tag
+    dtype: string
+    default: frame_len
+    hide: ${ ('part' if transmit else 'all') }
+-   id: lead_time
+    label: Lead time (s)
+    dtype: real
+    default: '0.005'
+    hide: ${ ('part' if transmit else 'all') }
+-   id: packet_size
+    label: Samples per read
+    dtype: int
+    default: '0'
+    hide: part
+
+inputs:
+-   domain: stream
+    dtype: complex
+    hide: ${ not transmit }
+
+outputs:
+-   domain: stream
+    dtype: complex
+-   domain: message
+    id: tx_status
+    optional: true
+    hide: ${ not transmit }
+
+templates:
+    imports: import gnuradio.lora_sdr as lora_sdr
+    make: |-
+        lora_sdr.lora_sdr_soapy_radio(device_args=${device_args}, samp_rate=${samp_rate}, rx_freq=${rx_freq}, rx_gain=${rx_gain}, rx_antenna=${rx_antenna},
+            rx_bandwidth=${rx_bandwidth}, transmit=${transmit}, tx_freq=${tx_freq}, tx_gain=${tx_gain}, tx_antenna=${tx_antenna}, tx_bandwidth=${tx_bandwidth},
+            length_tag=${length_tag}, lead_time=${lead_time}, packet_size=${packet_size})
+    callbacks:
+    - set_rx_freq(${rx_freq})
+    - set_rx_gain(${rx_gain})
+    - set_tx_freq(${tx_freq})
+    - set_tx_gain(${tx_gain})
+
+documentation: |-
+    Radio with SoapySDR driver, made for the LimeSDR. Needs the Python module SoapySDR.
+        Output: received samples. A tag rx_time gives the time of the first sample, and again after each gap. The Soapy source of GNU Radio doesn't do that when the driver reports no overflow, as the one of the LimeSDR. The receivers use the tag for the time of a frame (end_time).
+        Input (only with Transmit): bursts. Their first sample has the length tag, as frames from LoRa Tx, and a tag tx_time (seconds, fraction of a second) in the time of rx_time. Without tx_time, a burst is sent as soon as possible.
+        tx_status(msg): what became of each burst: result (sent, late or overlap), tx_time and lead_time
+
+        Parameters:
+            Transmit: otherwise the transmitter of the radio isn't touched
+            RX gain: keep it constant to compare the power of frames
+            Lead time: a burst is left out if its first samples come less than this time before tx_time
+            Samples per read: 0 is the right value for the LimeSDR, and otherwise the one that the driver suggests
+
+file_format: 1
