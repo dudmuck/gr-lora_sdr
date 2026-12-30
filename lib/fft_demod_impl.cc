@@ -88,6 +88,8 @@ namespace gr {
         void fft_demod_impl::compute_fft_mag(const gr_complex *samples) {
             // Multiply with ideal downchirp
             volk_32fc_x2_multiply_32fc(&m_dechirped[0], samples, &m_downchirp[0], m_samples_per_symbol);
+            for (const auto &pulse : m_pulse_finder.find(&m_dechirped[0], m_samples_per_symbol))
+                std::fill(m_dechirped.begin() + pulse.first, m_dechirped.begin() + pulse.second, 0);
             // do the FFT
             static_assert(sizeof(kiss_fft_cpx) == sizeof(gr_complex), "kiss_fft has to use float");
             kiss_fft(m_fft_plan.get(), reinterpret_cast<const kiss_fft_cpx *>(&m_dechirped[0]), reinterpret_cast<kiss_fft_cpx *>(&m_fft[0]));

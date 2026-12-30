@@ -241,28 +241,46 @@ class qa_channel_filter(FrameSyncTestCase):
             with self.subTest(sf=sf):
                 self.assertGreaterEqual(n_right, minimum)
 
+    def _receive_with_stronger(self, sf, other_sf, amplitude, side, gaps):
+        """Number of right frames out of 100 at different times during stronger ones with another payload, which follow each
+        other after gaps between the two numbers of samples. side is their distance in bandwidths."""
+        payload, n = b"LoRa! " * 3, OS << sf
+        frame, other = self._frame(payload.decode(), sf), self._frame("next", other_sf)
+        frame, other = (f[:np.flatnonzero(f)[-1] + 12 * STEPS] for f in (frame, other))
+        rng = np.random.default_rng(sf)
+        samples = np.zeros((100, len(frame) // STEPS + 90 * n), complex)
+        for row in samples:
+            start = rng.integers(2 * n, 3 * n)
+            while start < len(row) - len(other) // STEPS - n:
+                sent = transmit(other, rng.integers(STEPS), side + rng.uniform(-0.03, 0.03))
+                row[start:start + len(sent)] += amplitude * sent
+                start += len(sent) + rng.integers(*gaps)
+            sent = transmit(frame, rng.integers(STEPS), rng.uniform(-0.05, 0.05))
+            start = rng.integers(50 * n, 70 * n)
+            row[start:start + len(sent)] += sent
+        data, _, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
+        return data.count(payload)
+
     def test_015_pulses_from_the_next_channel(self):
         """A strong signal there sends a short pulse in here at the end of each chirp. With the same spreading factor, they come
         as regularly as the upchirps of a preamble, but they aren't one."""
-        payload, sf, n_frames, amplitude = b"LoRa! " * 3, 6, 100, 40
-        n = OS << sf
-        frame, other = (self._frame(text, sf) for text in (payload.decode(), "next"))
-        frame, other = (f[:np.flatnonzero(f)[-1] + 12 * STEPS] for f in (frame, other))
-        for side in -1.2, 1.2:  # in bandwidths
-            rng = np.random.default_rng(sf)
-            samples = np.zeros((n_frames, len(frame) // STEPS + 90 * n), complex)
-            for row in samples:
-                start = rng.integers(2 * n, 3 * n)
-                while start < len(row) - len(other) // STEPS - n:  # one frame after the other
-                    sent = transmit(other, rng.integers(STEPS), side + rng.uniform(-0.03, 0.03))
-                    row[start:start + len(sent)] += amplitude * sent
-                    start += len(sent) + rng.integers(n, 4 * n)
-                sent = transmit(frame, rng.integers(STEPS), rng.uniform(-0.05, 0.05))
-                start = rng.integers(50 * n, 70 * n)
-                row[start:start + len(sent)] += sent
-            data, _, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
+        sf = 6
+        for side in -1.2, 1.2:
             with self.subTest(side=side):
-                self.assertGreaterEqual(data.count(payload), 97)
+                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf)), 97)
+
+    def test_016_pulses_during_a_frame(self):
+        """At SF5, such a pulse lasts for a fifth of a symbol and is stronger than the frame. The rest of the symbol is enough."""
+        sf = 5
+        for side in -1.2, 1.2:
+            with self.subTest(side=side):
+                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf)), 95)
+
+    def test_017_parts_of_stronger_frames(self):
+        """In a symbol that is mostly in the gap between two shorter ones, their frames look like pulses. They are just as strong
+        as the limit for pulses here, but none of their samples may be left when others are set to zero."""
+        n = OS << 8
+        self.assertGreaterEqual(self._receive_with_stronger(8, 5, 4, 0, (n // 2, 3 * n // 2)), 95)
 
 
 if __name__ == "__main__":

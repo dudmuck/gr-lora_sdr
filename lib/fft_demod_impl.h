@@ -19,6 +19,7 @@
 #include "block_decoder.h"
 #include "crc_correction.h"
 #include "kiss_fft.h"
+#include "pulse_finder.h"
 #include <gnuradio/lora_sdr/fft_demod.h>
 
 namespace gr {
@@ -48,6 +49,7 @@ namespace gr {
       std::vector<gr_complex> m_upchirp;   ///< Reference upchirp
       std::vector<gr_complex> m_downchirp; ///< Reference downchirp
       std::vector<gr_complex> m_dechirped; ///< Dechirped symbol
+      pulse_finder m_pulse_finder;         ///< for the pulses in m_dechirped
       std::vector<gr_complex> m_fft;       ///< Result of the FFT
       std::vector<float> m_fft_mag_sq;     ///< Magnitude squared of m_fft
       std::vector<gr_complex> m_half_chip; ///< Phase between two bins after a shift by half a chip, for each value at reduced rate
