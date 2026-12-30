@@ -7,6 +7,7 @@
 import numpy as np
 import pmt
 from gnuradio import blocks, gr, gr_unittest
+from gnuradio.fft import window
 from gnuradio.filter import firdes
 
 from qa_frame_sync import BW, OS, STEPS, FrameSyncTestCase, lora_sdr
@@ -16,7 +17,7 @@ CENTER_FREQ = 915000000
 
 def fixed_filter(samples):
     """The first filter alone"""
-    return np.convolve(samples, firdes.low_pass(1, OS * BW, 0.5 * BW, 0.2 * BW))[:len(samples)]
+    return np.convolve(samples, firdes.low_pass(1, OS * BW, 0.5 * BW, 0.2 * BW, window.WIN_BLACKMAN))[:len(samples)]
 
 
 def transmit(frame, start, carrier, invert_iq=False):
@@ -243,7 +244,8 @@ class qa_channel_filter(FrameSyncTestCase):
 
     def _receive_with_stronger(self, sf, other_sf, amplitude, side, gaps):
         """Number of right frames out of 100 at different times during stronger ones with another payload, which follow each
-        other after gaps between the two numbers of samples. side is their distance in bandwidths."""
+        other after gaps between the two numbers of samples, and number of all frames with a header. side is the distance of
+        the stronger ones in bandwidths."""
         payload, n = b"LoRa! " * 3, OS << sf
         frame, other = self._frame(payload.decode(), sf), self._frame("next", other_sf)
         frame, other = (f[:np.flatnonzero(f)[-1] + 12 * STEPS] for f in (frame, other))
@@ -258,8 +260,8 @@ class qa_channel_filter(FrameSyncTestCase):
             sent = transmit(frame, rng.integers(STEPS), rng.uniform(-0.05, 0.05))
             start = rng.integers(50 * n, 70 * n)
             row[start:start + len(sent)] += sent
-        data, _, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
-        return data.count(payload)
+        data, headers, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
+        return data.count(payload), len(headers)
 
     def test_015_pulses_from_the_next_channel(self):
         """A strong signal there sends a short pulse in here at the end of each chirp. With the same spreading factor, they come
@@ -267,20 +269,30 @@ class qa_channel_filter(FrameSyncTestCase):
         sf = 6
         for side in -1.2, 1.2:
             with self.subTest(side=side):
-                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf)), 97)
+                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf))[0], 97)
 
     def test_016_pulses_during_a_frame(self):
         """At SF5, such a pulse lasts for a fifth of a symbol and is stronger than the frame. The rest of the symbol is enough."""
         sf = 5
         for side in -1.2, 1.2:
             with self.subTest(side=side):
-                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf)), 95)
+                self.assertGreaterEqual(self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf))[0], 95)
 
     def test_017_parts_of_stronger_frames(self):
         """In a symbol that is mostly in the gap between two shorter ones, their frames look like pulses. They are just as strong
         as the limit for pulses here, but none of their samples may be left when others are set to zero."""
         n = OS << 8
-        self.assertGreaterEqual(self._receive_with_stronger(8, 5, 4, 0, (n // 2, 3 * n // 2)), 95)
+        self.assertGreaterEqual(self._receive_with_stronger(8, 5, 4, 0, (n // 2, 3 * n // 2))[0], 95)
+
+    def test_018_rest_of_the_next_channel(self):
+        """What the fixed filter leaves of a very strong signal there is a chirp in the same place of every symbol. It must be
+        weaker than the noise, because it looks like a preamble when it isn't."""
+        sf = 7
+        for side in -1.2, 1.2:
+            with self.subTest(side=side):
+                n_right, n_headers = self._receive_with_stronger(sf, sf, 40, side, (OS << sf, 4 * OS << sf))
+                self.assertGreaterEqual(n_right, 99)
+                self.assertLessEqual(n_headers, 102)
 
 
 if __name__ == "__main__":

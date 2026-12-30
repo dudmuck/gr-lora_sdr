@@ -22,7 +22,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
     sample, so without a filter, all of that ends up in the channel. Two filters are used: a fixed one around the channel
     to find a frame, and then a narrower one around the carrier of the frame, which can be beside the middle of the channel.
     Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is bw. The last frame of a
-    recording needs about 30 chips after its end, which the filters hold back.
+    recording needs up to 70 chips after its end, which the filters hold back.
 
     unfiltered_input adds a second input, for several receivers behind one block channel_filter: the first input is its
     filtered signal, the second one its unfiltered signal. Each receiver then has a narrow filter of its own around the
@@ -96,8 +96,10 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.connect((self.lora_sdr_hamming_dec_0, 0), (self.lora_sdr_header_decoder_0, 0))
         self.connect((self.lora_sdr_header_decoder_0, 0), (self.lora_sdr_dewhitening_0, 0))
         if channel_filter and samp_rate > bw:
-            # A wide transition loses less of the signal than a steep one when the carrier is off
-            taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw)
+            # A wide transition loses less of the signal than a steep one when the carrier is off. What is left of a strong
+            # signal in the next channel can look like a preamble when it is above the noise. The Blackman window makes it
+            # weaker than the usual Hamming window, by 22 dB at a distance of 1.2 bw.
+            taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw, window.WIN_BLACKMAN)
             self.channel_filter_0 = lora_sdr.channel_filter(taps)
             self.connect((self, 0), (self.channel_filter_0, 0))
             for port in 0, 1:
