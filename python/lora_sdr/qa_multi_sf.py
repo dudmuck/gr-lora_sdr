@@ -276,6 +276,26 @@ class qa_multi_sf(LoraTestCase):
                 for sf in frames: # 80 to 101 with the first filter alone
                     self.assertGreater(received.count((sf, 1, True, f"SF{sf} off channel")), 112)
 
+    def test_014_preambles_beside_the_channel(self):
+        """The receivers use the unfiltered input to find weak preambles."""
+        samp_rate, n_frames, rng = 4 * BW, 150, np.random.default_rng(1)
+        samples = [np.zeros(3000)]
+        frames = {sf: amplitude * self._frame(f"SF{sf} off channel", sf, samp_rate=samp_rate)
+                  for sf, amplitude in ((6, 10 ** (5.5 / 20)), (8, 1))}
+        for _ in range(n_frames):
+            for frame in frames.values():
+                offset = rng.choice((-1, 1)) * rng.uniform(0.22, 0.27)
+                samples += [frame * np.exp(2j * np.pi * offset * BW / samp_rate * np.arange(len(frame))),
+                            np.zeros(3000 + rng.integers(1000))]
+        n_right = {}
+        for carrier_search in True, False:
+            received, _ = self._receive_multi(np.concatenate(samples), 0, snr=-18.5, samp_rate=samp_rate, sfs=tuple(frames),
+                                              soft_decoding=True, center_freq=4000000000, carrier_search=carrier_search)
+            n_right[carrier_search] = [received.count((sf, 1, True, f"SF{sf} off channel")) for sf in frames]
+        for sf, with_search, without in zip(frames, n_right[True], n_right[False]):
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(with_search, without + 10)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_multi_sf)

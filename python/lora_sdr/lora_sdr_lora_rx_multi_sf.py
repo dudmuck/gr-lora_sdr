@@ -74,6 +74,10 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
     middle of the channel. Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is
     bw.
 
+    carrier_search has an effect only with this filter: when the end of a preamble can't be recognized clearly behind the fixed
+    filter, it is searched with filters around other carriers, too. This finds more weak frames beside the middle of the
+    channel, but needs more computing time.
+
     Message ports:
         out: the payload, like lora_sdr_lora_rx
         pdu: the payload as a PDU, with a dictionary that contains sf, cr, pay_len, crc and, if the frame has a CRC,
@@ -84,7 +88,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,
                  sfs=(5, 6, 7, 8, 9, 10, 11, 12), sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=True,
-                 legacy_sf56=False, invert_iq=False, channel_filter=True):
+                 legacy_sf56=False, invert_iq=False, channel_filter=True, carrier_search=True):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx_multi_sf",
             gr.io_signature(1, 1, gr.sizeof_gr_complex),
@@ -127,7 +131,8 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             rx = lora_sdr_lora_rx(center_freq=center_freq, bw=bw, cr=cr, has_crc=has_crc, impl_head=impl_head,
                                   pay_len=pay_len, samp_rate=samp_rate, sf=sf, sync_word=sync_word,
                                   soft_decoding=soft_decoding, ldro_mode=ldro_mode, print_rx=[False, False],
-                                  legacy_sf56=legacy_sf56, invert_iq=invert_iq, unfiltered_input=channel_filter)
+                                  legacy_sf56=legacy_sf56, invert_iq=invert_iq, unfiltered_input=channel_filter,
+                                  carrier_search=carrier_search)
             self.receivers[sf] = rx
             for port in ports:
                 self.connect((self.input_buffer, port), (rx, port))
