@@ -220,6 +220,27 @@ class qa_channel_filter(FrameSyncTestCase):
             symbols.append(self.symbols)
         np.testing.assert_array_equal(*symbols)
 
+    def test_014_same_spreading_factor_in_the_next_channel(self):
+        """The filter lets a part of its chirps through, more with the search beside the channel. They aren't the end of a
+        preamble. Its frames begin at about the same time."""
+        payload, n_frames = b"LoRa! " * 3, 100
+        for sf, amplitude, minimum in (6, 60, 176), (7, 100, 189):
+            n = OS << sf
+            frame = self._frame(payload.decode(), sf)
+            frame = frame[:np.flatnonzero(frame)[-1] + 12 * STEPS]
+            n_right = 0
+            for side in -1.2, 1.2:  # in bandwidths
+                rng = np.random.default_rng(sf)
+                samples = np.zeros((n_frames, len(frame) // STEPS + 30 * n), complex)
+                for row in samples:
+                    for start, scale, carrier in (8 * n, amplitude, side), (rng.integers(4 * n, 20 * n), 1, 0):
+                        sent = transmit(frame, rng.integers(STEPS), carrier + rng.uniform(-0.05, 0.05))
+                        row[start:start + len(sent)] += scale * sent
+                data, _, _ = self._receive(samples, sf, snr=20, center_freq=CENTER_FREQ, soft_decoding=True, channel_filter=True)
+                n_right += data.count(payload)
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(n_right, minimum)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_channel_filter)

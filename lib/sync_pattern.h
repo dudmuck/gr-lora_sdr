@@ -69,6 +69,10 @@ namespace gr {
       /// Each symbol also has at least this part of the amplitude of the upchirps, minus a margin for the noise
       static constexpr float LEVEL_FACTOR = 0.7f, LEVEL_MARGIN = 1.5f;
 
+      /// The four symbols together have at least this many times the power of the bins around them. A strong signal on a neighbor
+      /// channel gets through the filter for a part of the symbol only, so its peaks are wide.
+      static constexpr float MIN_SHARPNESS = 2;
+
       /// The search ends after this many windows in a row without a clear upchirp, as after a false detection in noise. The
       /// pattern itself has LENGTH of them. The others are for upchirps disturbed by another signal.
       static constexpr int MAX_UNCLEAR_WINDOWS = LENGTH + 7;
