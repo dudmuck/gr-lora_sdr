@@ -7,6 +7,7 @@
 #include <gnuradio/io_signature.h>
 #include "whitening_impl.h"
 #include "tables.h"
+#include <gnuradio/lora_sdr/utilities.h>
 
 namespace gr
 {
@@ -70,20 +71,10 @@ namespace gr
                 return;
             }
             pmt::pmt_t tx_time = pmt::PMT_NIL;
-            if (pmt::is_dict(pmt::car(message)))
-                tx_time = pmt::dict_ref(pmt::car(message), pmt::string_to_symbol("tx_time"), pmt::PMT_NIL);
-            if (!pmt::is_null(tx_time))
+            if (pmt::is_dict(pmt::car(message)) && !read_tx_time(pmt::car(message), tx_time))
             {
-                // Python makes a long of the seconds, and of a fraction without decimals
-                const auto is_whole = [](pmt::pmt_t x) { return pmt::is_uint64(x) || (pmt::is_integer(x) && pmt::to_long(x) >= 0); };
-                if (!pmt::is_tuple(tx_time) || pmt::length(tx_time) != 2 || !is_whole(pmt::tuple_ref(tx_time, 0)) ||
-                    !(pmt::is_real(pmt::tuple_ref(tx_time, 1)) || is_whole(pmt::tuple_ref(tx_time, 1))))
-                {
-                    d_logger->warn("PDU ignored: tx_time has to be a tuple of whole seconds and the fraction of a second");
-                    return;
-                }
-                tx_time = pmt::make_tuple(pmt::from_uint64(pmt::to_uint64(pmt::tuple_ref(tx_time, 0))),
-                                          pmt::from_double(pmt::to_double(pmt::tuple_ref(tx_time, 1))));
+                d_logger->warn("PDU ignored: tx_time has to be a tuple of whole seconds and the fraction of a second");
+                return;
             }
             std::string payload(bytes.begin(), bytes.end());
             if (m_is_hex) // the queue contains hex digits

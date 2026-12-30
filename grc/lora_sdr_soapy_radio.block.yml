@@ -103,11 +103,13 @@ templates:
 documentation: |-
     Radio with SoapySDR driver, made for the LimeSDR. Needs the Python module SoapySDR.
         Output: received samples. A tag rx_time gives the time of the first sample, and again after each gap. The Soapy source of GNU Radio doesn't do that when the driver reports no overflow, as the one of the LimeSDR. The receivers use the tag for the time of a frame (end_time).
-        Input (only with Transmit): bursts. Their first sample has the length tag, as frames from LoRa Tx, and a tag tx_time (seconds, fraction of a second) in the time of rx_time. Without tx_time, a burst is sent as soon as possible.
-        tx_status(msg): what became of each burst: result (sent, late or overlap), tx_time and lead_time
+        Input (only with Transmit): bursts. Their first sample has the length tag, as frames from LoRa Tx, and a tag tx_time (seconds, fraction of a second) in the time of rx_time. Without tx_time, a burst is sent as soon as possible. A tag tx_freq gives the frequency of the burst in Hz, as from Frame Tx. The radio is only tuned between two bursts.
+        tx_status(msg): what became of each burst: result (sent, late, overlap, or frequency if the radio can't send there), tx_time and lead_time
 
         Parameters:
             Transmit: otherwise the transmitter of the radio isn't touched
+            TX frequency: of bursts without a tag tx_freq
+            TX filter bandwidth: for the LimeSDR, at least twice the largest distance of a tx_freq tag from the TX frequency
             RX gain: keep it constant to compare the power of frames
             Lead time: a burst is left out if its first samples come less than this time before it has to start. 5 ms are enough for a LimeSDR Mini 2 from 1 MS/s on, 8 ms at 0.5 MS/s.
             Round trip delay: from tx_time to the time when the radio itself receives the signal. Bursts start earlier by that. None: 96 for the LimeSDR Mini, otherwise 0

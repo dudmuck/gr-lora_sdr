@@ -10,6 +10,9 @@
 #include <pmt/pmt.h>
 #include <volk/volk.h>
 #include <algorithm>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 // Undefine VOID macro (happens on Windows) so we can use VOID as a symbol type below
 #ifdef VOID
@@ -154,6 +157,30 @@ namespace gr {
             fraction += duration;
             const double whole = std::floor(fraction);
             return pmt::make_tuple(pmt::from_uint64(seconds + (int64_t)whole), pmt::from_double(fraction - whole));
+        }
+
+        /**
+         *  \brief  Entry tx_time of a PDU, as value for a tag with the types that UHD wants
+         *
+         *  \param  info
+         *          Dictionary of the PDU
+         *  \param  tx_time
+         *          Gets the value, or nil if there is no such entry
+         *  \return false if the entry isn't a tuple of whole seconds and the fraction of a second
+         */
+        inline bool read_tx_time(const pmt::pmt_t &info, pmt::pmt_t &tx_time)
+        {
+            tx_time = pmt::dict_ref(info, pmt::string_to_symbol("tx_time"), pmt::PMT_NIL);
+            if (pmt::is_null(tx_time))
+                return true;
+            // Python makes a long of the seconds, and of a fraction without decimals
+            const auto is_whole = [](pmt::pmt_t x) { return pmt::is_uint64(x) || (pmt::is_integer(x) && pmt::to_long(x) >= 0); };
+            if (!pmt::is_tuple(tx_time) || pmt::length(tx_time) != 2 || !is_whole(pmt::tuple_ref(tx_time, 0)) ||
+                !(pmt::is_real(pmt::tuple_ref(tx_time, 1)) || is_whole(pmt::tuple_ref(tx_time, 1))))
+                return false;
+            tx_time = pmt::make_tuple(pmt::from_uint64(pmt::to_uint64(pmt::tuple_ref(tx_time, 0))),
+                                      pmt::from_double(pmt::to_double(pmt::tuple_ref(tx_time, 1))));
+            return true;
         }
 
          // find most frequency number in vector

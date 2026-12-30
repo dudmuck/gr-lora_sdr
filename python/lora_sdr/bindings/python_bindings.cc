@@ -28,6 +28,7 @@ void bind_deinterleaver(py::module& m);
 void bind_dewhitening(py::module& m);
 void bind_fft_demod(py::module& m);
 void bind_frame_sync(py::module& m);
+void bind_frame_tx(py::module& m);
 void bind_gray_demap(py::module& m);
 void bind_channel_filter(py::module& m);
 void bind_gray_mapping(py::module& m);
@@ -75,6 +76,7 @@ PYBIND11_MODULE(lora_sdr_python, m)
     bind_dewhitening(m);
     bind_fft_demod(m);
     bind_frame_sync(m);
+    bind_frame_tx(m);
     bind_gray_demap(m);
     bind_channel_filter(m);
     bind_gray_mapping(m);

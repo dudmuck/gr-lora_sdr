@@ -110,11 +110,15 @@ class _Source(gr.sync_block):
 class _Sink(gr.sync_block):
     """Sends bursts at the time of their tx_time tag."""
 
-    def __init__(self, device, clock, length_tag, lead_time, delay):
+    def __init__(self, device, clock, length_tag, lead_time, delay, freq):
         gr.sync_block.__init__(self, "soapy_radio_sink", [np.complex64], None)
         self.device, self.clock, self.length_tag = device, clock, pmt.intern(length_tag)
         self.lead_time, self.delay = round(lead_time * SECOND), clock.duration(delay)
         self.stream = device.setupStream(TX, "CF32", [0])
+        self.freq = freq  # of bursts without a tx_freq tag
+        self.offset = 0  # present difference from it
+        # A digital mixer behind the input. The LimeSDR has one.
+        self.has_mixer = "BB" in device.listFrequencies(TX, 0)
         self.stopped = False
 
     def start(self):
@@ -144,6 +148,34 @@ class _Sink(gr.sync_block):
         self.n_sent += n
         return n
 
+    def set_freq(self, freq):
+        self.device.setFrequency(TX, 0, freq)
+        if self.has_mixer:
+            self.device.setFrequency(TX, 0, "BB", 0)
+        self.freq, self.offset = freq, 0
+
+    def _tune(self, freq):
+        """Set the frequency for the next burst. False if the radio can't do it."""
+        offset = freq - self.freq
+        if offset == self.offset:
+            return True
+        while self.clock.now() < self.end_time + self.delay and not self.stopped:
+            time.sleep(0.001)  # the burst before is still being sent
+        try:
+            if not self.has_mixer:
+                self.device.setFrequency(TX, 0, freq)
+            # The driver of the LimeSDR doesn't report a frequency that is out of range.
+            elif any(r.minimum() <= offset <= r.maximum() for r in self.device.getFrequencyRange(TX, 0, "BB")):
+                # Only this doesn't disturb the receiver. When both directions get the same frequency, the LimeSDR switches the
+                # receiver to the oscillator of the transmitter, and back when they differ again.
+                self.device.setFrequency(TX, 0, "BB", offset)
+            else:
+                return False
+        except RuntimeError:
+            return False
+        self.offset = offset
+        return True
+
     def _begin(self, position):
         """Decide when the burst is sent, or if it is left out"""
         tags = {pmt.symbol_to_string(tag.key): tag.value for tag in self.get_tags_in_range(0, position, position + 1)}
@@ -153,12 +185,13 @@ class _Sink(gr.sync_block):
         if self.stopped:
             self.start_time = None
             return
+        tuned = self._tune(pmt.to_double(tags["tx_freq"]) if "tx_freq" in tags else self.freq)
         now, wanted = self.clock.now(), None
         if "tx_time" in tags:
             wanted = pmt.to_uint64(pmt.tuple_ref(tags["tx_time"], 0)) * SECOND + round(pmt.to_double(pmt.tuple_ref(tags["tx_time"], 1)) * SECOND)
             wanted -= self.delay
         start, odd = self.clock.grid(max(now + 2 * self.lead_time, self.end_time) if wanted is None else wanted)
-        result = "late" if start < now + self.lead_time else "overlap" if start < self.end_time else "sent"
+        result = "frequency" if not tuned else "late" if start < now + self.lead_time else "overlap" if start < self.end_time else "sent"
         tx_time = start + self.delay
         report = {"result": result, "tx_time": (tx_time // SECOND, tx_time % SECOND / SECOND), "lead_time": (start - now) / SECOND}
         self.start_time, self.n_sent = start if result == "sent" else None, 0
@@ -233,11 +266,14 @@ class lora_sdr_soapy_radio(gr.hier_block2):
         device: an opened SoapySDR.Device to use instead of device_args
 
     Input (only with transmit): bursts. The first sample has the length tag, and a tag tx_time with a value like that of rx_time.
-        Without tx_time, the burst is sent as soon as possible. Samples in between are left out. The amplitude is 1 at most.
+        Without tx_time, the burst is sent as soon as possible. A tag tx_freq gives the frequency of the burst in Hz, instead of the
+        parameter tx_freq. The radio is only tuned between two bursts. For the LimeSDR, tx_bandwidth has to cover twice the largest
+        distance from the parameter tx_freq. Samples in between are left out. The amplitude is 1 at most.
     Output: received samples
     Message ports:
-        tx_status: a dictionary for each burst: result is "sent", "late" or "overlap", when it would start before the end
-            of the one before it. Also tx_time and lead_time, how long before tx_time the first samples came.
+        tx_status: a dictionary for each burst: result is "sent", "late", "overlap", when it would start before the end
+            of the one before it, or "frequency", when the radio can't send there. Also tx_time and lead_time, how long before
+            tx_time the first samples came. Those of bursts that are left out come first, so tell them apart by tx_time.
     """
 
     def __init__(self, device_args="driver=lime", samp_rate=1000000, rx_freq=868100000, rx_gain=40, rx_antenna="", rx_bandwidth=0,
@@ -273,7 +309,7 @@ class lora_sdr_soapy_radio(gr.hier_block2):
         if transmit:
             if round_trip_delay is None:
                 round_trip_delay = 96 if device.getHardwareKey().startswith("LimeSDR-Mini") else 0
-            self.source.sink = self.sink = _Sink(device, clock, length_tag, lead_time, round_trip_delay)
+            self.source.sink = self.sink = _Sink(device, clock, length_tag, lead_time, round_trip_delay, tx_freq)
             self.connect(self, self.sink)
 
     def set_rx_freq(self, rx_freq):
@@ -283,7 +319,7 @@ class lora_sdr_soapy_radio(gr.hier_block2):
         self.device.setGain(RX, 0, rx_gain)
 
     def set_tx_freq(self, tx_freq):
-        self.device.setFrequency(TX, 0, tx_freq)
+        self.sink.set_freq(tx_freq)
 
     def set_tx_gain(self, tx_gain):
         self.device.setGain(TX, 0, tx_gain)

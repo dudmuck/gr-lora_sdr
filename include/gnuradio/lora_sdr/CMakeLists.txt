@@ -28,6 +28,7 @@ install(FILES
     fft_demod.h
     data_source.h
     frame_sync.h
+    frame_tx.h
     deinterleaver.h
     payload_id_inc.h
     utilities.h

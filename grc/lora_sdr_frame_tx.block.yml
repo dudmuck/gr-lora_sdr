@@ -1,0 +1,87 @@
+id: lora_sdr_frame_tx
+label: Frame Tx
+category: '[LoRa_TX]'
+
+parameters:
+-   id: samp_rate
+    label: Output sampling rate
+    dtype: int
+    default: samp_rate
+-   id: sf
+    label: Spreading factor
+    dtype: int
+    default: '7'
+-   id: bw
+    label: Bandwidth
+    dtype: int
+    default: '125000'
+-   id: cr
+    label: Coding rate
+    dtype: int
+    options: ['0', '1', '2', '3', '4']
+    option_labels: ['4/4', '4/5', '4/6', '4/7', '4/8']
+    default: '1'
+-   id: has_crc
+    label: CRC presence
+    dtype: bool
+    default: 'True'
+-   id: impl_head
+    label: Implicit header
+    dtype: bool
+    default: 'False'
+-   id: ldro_mode
+    label: LDRO
+    dtype: enum
+    options: ['0', '1', '2']
+    option_labels: ['Disable', 'Enable', 'Auto']
+    default: '2'
+-   id: sync_word
+    label: Sync word
+    dtype: raw
+    default: '[0x12]'
+    hide: part
+-   id: preamble_len
+    label: Preamble length
+    dtype: int
+    default: '8'
+    hide: part
+-   id: invert_iq
+    label: Inverted IQ
+    dtype: bool
+    default: 'False'
+    hide: part
+
+inputs:
+-   domain: message
+    id: in
+
+outputs:
+-   domain: stream
+    dtype: complex
+
+asserts:
+- ${ samp_rate % bw == 0 }
+
+templates:
+    imports: import gnuradio.lora_sdr as lora_sdr
+    make: |-
+        lora_sdr.frame_tx(samp_rate=${samp_rate}, sf=${sf}, bw=${bw}, cr=${cr}, has_crc=${has_crc}, impl_head=${impl_head}, ldro_mode=${ldro_mode},
+            sync_word=${sync_word}, preamble_len=${preamble_len}, invert_iq=${invert_iq})
+
+documentation: |-
+    LoRa transmitter in one block. Each frame can have its own spreading factor, bandwidth, frequency and time.
+        in(msg): the payload as a PMT message string, or a PDU with 1 to 255 bytes (u8vector). The dictionary of a PDU can contain:
+            sf, bw: instead of the parameters of the block
+            center_freq: in Hz, for the radio block
+            tx_time: for the first sample of the frame, a tuple of whole seconds and the fraction of a second
+        Output: the frames in the order of the messages. The first sample of each has a tag frame_len with the number of samples, and tags tx_freq and tx_time if the PDU has center_freq and tx_time.
+
+        Parameters:
+            Output sampling rate: a multiple of each bandwidth
+            Spreading factor, Bandwidth: of frames that have none in their PDU
+            LDRO: low data rate optimisation. Auto depends on spreading factor and bandwidth.
+            Sync word: 0x12 for private networks and 0x34 for LoRaWAN, or the values of both symbols
+            Preamble length: number of upchirps in front of the sync word
+            CRC presence, Inverted IQ: no CRC and inverted IQ for downlinks of LoRaWAN
+
+file_format: 1

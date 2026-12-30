@@ -33,7 +33,9 @@ list(APPEND lora_sdr_sources
     RH_RF95_header_impl.cc
     fft_demod_impl.cc
     data_source_impl.cc
+    frame_encoder.cc
     frame_sync_impl.cc
+    frame_tx_impl.cc
     deinterleaver_impl.cc
     payload_id_inc_impl.cc
     sync_pattern.cc

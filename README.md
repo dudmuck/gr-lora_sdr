@@ -92,17 +92,20 @@ The PDUs of the receivers and the tags of their output tell when a frame ended, 
 - `power`: power of the preamble in dB, 0 for an amplitude of 1. For the power at the antenna, add the gain of the radio, which has to be constant.
 - `center_freq` and `bw`: parameters of the receiver in Hz
 
-The time is that of the samples and doesn't depend on how long the receiver takes. `lora_sdr_soapy_radio(transmit=True)` receives and sends with the same clock. It sends a frame from `lora_tx` at the time in the tag `tx_time` at its first sample, and its message port `tx_status` tells if the frame was in time. `lora_tx` sets this tag when its message is a PDU with an entry `tx_time`. For example, a LoRaWAN device listens 1 s after the end of its frame:
+The time is that of the samples and doesn't depend on how long the receiver takes. `lora_sdr_soapy_radio(transmit=True)` receives and sends with the same clock. It sends a frame at the time in the tag `tx_time` at its first sample, on the frequency in the tag `tx_freq`, and its message port `tx_status` tells if the frame was in time. The transmitter `frame_tx` sets these tags from its messages. It takes spreading factor, bandwidth, frequency and time of each frame from the PDU, with the names that the receivers use. For example, a LoRaWAN device listens 1 s after the end of its frame:
 
 ```python
 def handle_pdu(pdu):
     info = pmt.to_python(pmt.car(pdu))
     seconds, fraction = info["end_time"]
-    answer = pmt.cons(pmt.to_pmt({"tx_time": (seconds + 1, fraction)}), pmt.init_u8vector(len(payload), payload))
-    self.message_port_pub(pmt.intern("out"), answer)  # connected to the port "in" of lora_tx
+    settings = {"sf": info["sf"], "bw": 500000, "center_freq": 923.3e6, "tx_time": (seconds + 1, fraction)}
+    answer = pmt.cons(pmt.to_pmt(settings), pmt.init_u8vector(len(payload), payload))
+    self.message_port_pub(pmt.intern("out"), answer)  # connected to the port "in" of frame_tx
 ```
 
-Frames are sent in the order of the messages. Without `tx_time`, a frame is sent as soon as possible.
+Frames are sent in the order of the messages. Without `tx_time`, a frame is sent as soon as possible. `lora_tx` takes `tx_time` as well, but its settings are fixed. In LoRaWAN, answers have no CRC and inverted IQ: `frame_tx(samp_rate, has_crc=False, invert_iq=True, sync_word=[0x34])`.
+
+For a frame on another frequency than the one before it, the radio is tuned after the end of that frame. With the LimeSDR, only the transmitted signal is shifted, by a digital mixer in the radio, so the receiver isn't disturbed. The parameter `tx_freq` should then be in the middle of all frequencies, and `tx_bandwidth` has to cover them. Sending on several frequencies has only been tested with a simulated radio so far.
 
 Measured with a LimeSDR Mini 2 that received its own frames (0.5 to 4 MS/s): the radio itself delays a signal by 96 samples from sending to receiving, and `lora_sdr_soapy_radio` starts that much earlier (`round_trip_delay`). Frames at SF7 and SF10 then started within 1 µs of `tx_time`. The samples have to be at the radio 5 ms before the start from 1 MS/s on (the default of `lead_time`), and 8 ms at 0.5 MS/s. Other radios need their own value for `round_trip_delay`.
 

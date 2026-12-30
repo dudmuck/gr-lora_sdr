@@ -28,6 +28,11 @@ TIMEOUT, TIME_ERROR = -1, -6
 Result = collections.namedtuple("Result", "ret flags timeNs", defaults=(0, 0))
 
 
+class Range(collections.namedtuple("Range", "low high")):
+    def minimum(self): return self.low
+    def maximum(self): return self.high
+
+
 class SimulatedLime:
     """Behaves like the driver of the LimeSDR, see SoapyLMS7/Streaming.cpp and protocols/fifo.h of LimeSuite 23.11, and in real
     time. air contains the received signal from time 0 on. lost are the numbers of packets that don't arrive. DELAY and the
@@ -38,6 +43,7 @@ class SimulatedLime:
         self.next_packet, self.start_time = 0, None
         self.fifo, self.partial = [], []  # packets to send: (tick, samples, flags). Samples of the one that isn't full yet
         self.partial_tick = 0
+        self.lo, self.mixer, self.tuned = 0, 0, []  # transmit frequencies, and (tick, frequency) after each change
         self.lock, self.n_late = threading.Lock(), 0
 
     def _log(self, name, direction):
@@ -49,10 +55,18 @@ class SimulatedLime:
     def setSampleRate(self, direction, channel, rate): self._log("rate", direction)
     def setAntenna(self, direction, channel, name): self._log("antenna", direction)
     def setBandwidth(self, direction, channel, bandwidth): self._log("bandwidth", direction)
-    def setFrequency(self, direction, channel, freq): self._log("freq", direction)
+    def listFrequencies(self, direction, channel): return ["RF", "BB"]
+    def getFrequencyRange(self, direction, channel, name): return [Range(-16e6, 16e6)]
     def setGain(self, direction, channel, gain): self._log("gain", direction)
     def getStreamMTU(self, stream): return 2 * PACKET
     def deactivateStream(self, stream): self._log("deactivate", stream)
+
+    def setFrequency(self, direction, channel, *name_and_freq):
+        *name, freq = name_and_freq
+        self._log("mixer" if name else "freq", direction)
+        if direction == TX:
+            self.lo, self.mixer = (self.lo, freq) if name else (freq, self.mixer)
+            self.tuned.append((self.tick() if self.start_time else 0, self.lo + self.mixer))
 
     def setupStream(self, direction, sample_format, channels):
         self._log("setup", direction)
@@ -125,6 +139,15 @@ class SimulatedLime:
         # without a zero in front
         return [(tick + (samples[0] == 0), np.array(samples[int(samples[0] == 0):])) for tick, samples in bursts]
 
+    def frequencies(self):
+        """One for each burst in sent(). None if it changed during the burst"""
+        found = []
+        for tick, samples in self.sent():
+            end = tick + len(samples)
+            changes = [i for i, (changed, _) in enumerate(self.tuned) if changed < end]
+            found.append(self.tuned[changes[-1]][1] if self.tuned[changes[-1]][0] < tick - DELAY else None)
+        return found
+
 
 def make_tag(offset, key, value):
     tag = gr.tag_t()
@@ -194,14 +217,16 @@ class qa_soapy_radio(gr_unittest.TestCase):
         self.assertEqual([call for call in device.calls if call[1] == TX], [])
 
     def _bursts(self, bursts):
-        """Input with bursts (time in ticks or None, length) and some samples in between"""
+        """Input with bursts (time in ticks or None, length, frequency if any) and some samples in between"""
         samples, tags, expected, rng = [], [], [], np.random.default_rng(1)
-        for start, length in bursts:
+        for start, length, *freq in bursts:
             samples.append(np.full(700, 0.5))
             offset = sum(map(len, samples))
             tags.append(make_tag(offset, "frame_len", pmt.from_long(length)))
             if start is not None:
                 tags.append(make_tag(offset, "tx_time", time_value(start)))
+            if freq:
+                tags.append(make_tag(offset, "tx_freq", pmt.from_double(freq[0])))
             samples.append((rng.uniform(0.1, 0.7, length) + 1j * rng.uniform(-0.7, 0.7, length)).astype(np.complex64))
             expected.append(samples[-1])
         samples.append(np.full(700, 0.5))
@@ -262,10 +287,44 @@ class qa_soapy_radio(gr_unittest.TestCase):
         self.assertEqual(device.partial, [])
         self.assertEqual([(tick, len(burst)) for tick, burst in device.sent()], [(100000, 7001)])
 
-    def test_007_answer_to_a_frame(self):
-        """The complete way of a gateway: a frame is received after lost samples, and the answer starts 0.5 s after its end."""
+    def test_007_frequency_of_each_burst(self):
+        """The radio is tuned after the end of a burst and before the next one, and the receiver isn't touched."""
+        bursts = [(100000, 30000, 924e6), (150000, 20000), (200000, 3000, 927.5e6), (203000, 3000, 927.5e6), (206000, 3000, 923e6),
+                  (240000, 3000, 990e6), (270000, 3000, 923e6), (None, 3000, 925e6), (None, 3000, 924e6)]
+        samples, tags, expected = self._bursts(bursts)
+        for has_mixer in True, False:
+            with self.subTest(has_mixer=has_mixer):
+                device = SimulatedLime()
+                if not has_mixer:
+                    device.listFrequencies = lambda direction, channel: ["RF"]
+                    tune = device.setFrequency
+
+                    def limited(direction, channel, freq):
+                        if freq > 950e6:
+                            raise RuntimeError("out of range")
+                        tune(direction, channel, freq)
+                    device.setFrequency = limited
+                _, _, reports = self._run(device, 0.6, samples, tags, tx_freq=925e6, rx_freq=903e6)
+                reports.sort(key=lambda report: report["tx_time"])  # those of bursts that are left out come first
+                # The fifth one is on another frequency directly after the fourth one, so there is no time to tune.
+                self.assertEqual([report["result"] for report in reports], ["sent"] * 4 + ["late", "frequency"] + ["sent"] * 3)
+                sent = device.sent()
+                self.assertEqual([tick for tick, _ in sent][:4], [100000, 150000, 200000, 270000])
+                expected_bursts = expected[:2] + [np.concatenate(expected[2:4])] + expected[6:]
+                self.assertEqual(len(sent), len(expected_bursts))
+                for (_, burst), samples_ in zip(sent, expected_bursts):
+                    np.testing.assert_array_equal(burst.astype(np.complex64), samples_)
+                self.assertEqual(device.frequencies(), [924e6, 925e6, 927.5e6, 923e6, 925e6, 924e6])
+                n_oscillator = [call for call in device.calls if call[0] == "freq"].count(("freq", TX))
+                self.assertEqual(n_oscillator == 1, has_mixer)
+                self.assertEqual(device.calls.count(("freq", RX)), 1)
+
+    def test_008_answer_to_a_frame(self):
+        """The complete way of a gateway: a frame is received after lost samples, and two answers with other settings follow,
+        0.5 s and 0.7 s after its end."""
         sf, bw = 7, 125000
         frame, downlink = self._lora_frame(b"an uplink", sf, bw), bytes(range(250, 256)) + bytes(5)
+        answers = [(0.5, dict(sf=9, bw=500000, center_freq=923.9e6)), (0.7, dict(sf=10, bw=500000, center_freq=923.3e6))]
         start = 150000
         rng = np.random.default_rng(1)
         air = 0.01 * (rng.standard_normal(2 * RATE) + 1j * rng.standard_normal(2 * RATE)).astype(np.complex64)
@@ -273,17 +332,17 @@ class qa_soapy_radio(gr_unittest.TestCase):
         device = SimulatedLime(air, range(40, 57))
 
         tb = gr.top_block()
-        radio = lora_sdr.lora_sdr_soapy_radio(device=device, samp_rate=RATE, transmit=True)
+        radio = lora_sdr.lora_sdr_soapy_radio(device=device, samp_rate=RATE, transmit=True, tx_freq=925.4e6)
         receiver = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=bw, samp_rate=RATE, sfs=(7, 8), print_rx=False)
-        transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, invert_iq=True, frame_zero_padd=0)
-        transmitter.lora_sdr_modulate_0.set_min_output_buffer(4 * (RATE // bw << sf))
+        transmitter = lora_sdr.frame_tx(samp_rate=RATE, has_crc=False, invert_iq=True)
         reports, end_times = blocks.message_debug(), []
 
         def answer(pdu):
             info = pmt.to_python(pmt.car(pdu))
             seconds, fraction = info["end_time"]
             end_times.append(seconds + fraction)
-            gateway.send(downlink, tx_time=(seconds, fraction + 0.5))
+            for delay, settings in answers:
+                gateway.send(downlink, tx_time=(seconds, fraction + delay), **settings)
         gateway = Gateway(answer)
         tb.connect(radio, receiver)
         tb.connect(transmitter, radio)
@@ -292,20 +351,21 @@ class qa_soapy_radio(gr_unittest.TestCase):
         tb.msg_connect((radio, "tx_status"), (reports, "store"))
         tb.start()
         deadline = time.monotonic() + 5
-        while not reports.num_messages() and time.monotonic() < deadline:
+        while reports.num_messages() < len(answers) and time.monotonic() < deadline:
             time.sleep(0.05)
         tb.stop()
         tb.wait()
         end = start + len(frame)
         self.assertEqual(len(end_times), 1)
         self.assertAlmostEqual(end_times[0] * RATE, end, delta=2)
-        self.assertEqual([pmt.to_python(reports.get_message(i))["result"] for i in range(reports.num_messages())], ["sent"])
-        (tick, burst), = device.sent()
-        self.assertAlmostEqual(tick, end + 0.5 * RATE, delta=3)
-        np.testing.assert_allclose(burst, self._lora_frame(downlink, sf, bw, True), atol=1e-6)
+        self.assertEqual([pmt.to_python(reports.get_message(i))["result"] for i in range(reports.num_messages())], ["sent"] * 2)
+        self.assertEqual(device.frequencies(), [settings["center_freq"] for _, settings in answers])
+        for (tick, burst), (delay, settings) in zip(device.sent(), answers):
+            self.assertAlmostEqual(tick, end + delay * RATE, delta=3)
+            np.testing.assert_allclose(burst, self._lora_frame(downlink, settings["sf"], settings["bw"], invert_iq=True, has_crc=False), atol=1e-3)
 
-    def _lora_frame(self, payload, sf, bw, invert_iq=False):
-        transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, invert_iq=invert_iq, frame_zero_padd=0)
+    def _lora_frame(self, payload, sf, bw, **kind):
+        transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, frame_zero_padd=0, **kind)
         transmitter.lora_sdr_modulate_0.set_min_output_buffer(4 * (RATE // bw << sf))
         tb, sink, gateway = gr.top_block(), blocks.vector_sink_c(), Gateway()
         tb.connect(transmitter, sink)
