@@ -89,7 +89,8 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             end_sample: end of the last symbol, as a position in the input in samples with a fraction. The delay of the
                 channel filter is taken into account.
             end_time: the same as (seconds, fraction of a second), in the time of the last rx_time tag in front of the frame.
-                SDR sources set such a tag at the start and after lost samples. Without one, there is no end_time.
+                Without such a tag, there is no end_time. After lost samples, it is wrong until the source sets a new tag.
+                Not every source does: the Soapy source needs an overflow report, which the driver of the LimeSDR doesn't give.
             snr: SNR of the preamble in dB, in the bandwidth of the signal. Other signals count as noise. Without a channel
                 filter, so does everything in the sampled band.
             power: power of the preamble in dB, 0 for an amplitude of 1
