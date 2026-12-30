@@ -14,6 +14,7 @@
 #include <gnuradio/lora_sdr/utilities.h>
 #include "sync_pattern.h"
 #include "centred_filter.h"
+#include "pulse_finder.h"
 #include <gnuradio/io_signature.h>
 extern "C"
 {
@@ -163,6 +164,8 @@ namespace gr
       bool m_use_carriers = false;     ///< both are true
       sync_pattern m_carrier_pattern;  ///< for search_carriers()
       centred_filter m_filter; ///< for the unfiltered input
+      pulse_finder m_pulse_finder;       ///< for blank_pulses()
+      std::vector<gr_complex> m_blanked; ///< input without the pulses
       bool m_should_log;   ///< indicate that the sync values should be logged
       // Long interleaving with implicit header: the parameters are needed at the start of a frame
       uint8_t m_li_cr = 0;          ///< coding rate, 0 when not used
@@ -504,6 +507,16 @@ namespace gr
          */
       bool use_ldro(uint8_t ldro_mode) const;
 
+      /**
+         *   \brief  Returns the input until the end of the synchronization, with zeros instead of the pulses of a signal on the
+         *          next channel. Contains all windows of this call, and the samples of the history before them.
+         *
+         *   \param  in
+         *          The input, from the first window on
+         *   \param  n_samples
+         *          Number of samples there
+         */
+      const gr_complex *blank_pulses(const gr_complex *in, int n_samples);
       /**
          *   \brief  Copy input samples, mirrored with m_invert_iq
          */

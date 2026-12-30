@@ -37,6 +37,7 @@ list(APPEND lora_sdr_sources
     deinterleaver_impl.cc
     payload_id_inc_impl.cc
     sync_pattern.cc
+    pulse_finder.cc
     centred_filter.cc )
 
 set(lora_sdr_sources "${lora_sdr_sources}" PARENT_SCOPE)

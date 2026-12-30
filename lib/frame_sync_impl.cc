@@ -1128,6 +1128,28 @@ namespace gr
             return ldro_mode == AUTO ? auto_ldro(m_sf, m_bw) : ldro_mode;
         }
 
+        const gr_complex *frame_sync_impl::blank_pulses(const gr_complex *in, int n_samples)
+        {
+            // One more than the windows that this call can use, because the last one can end a few samples later. In DETECT, these
+            // are all windows of the search, also with an active m_pattern: it can stop in this call.
+            const int n_windows = (m_state == DETECT ? MAX_WINDOWS_PER_CALL : 1) + 1;
+            const int n_before = history() - 1, window_size = m_samples_per_symbol;
+            n_samples = std::min(n_samples, n_windows * window_size);
+            bool copied = false;
+            for (int start = 0; start + window_size <= n_samples; start += window_size)
+            {
+                for (const auto &pulse : m_pulse_finder.find(&in[start], window_size, m_os_factor))
+                {
+                    if (!copied)
+                        m_blanked.assign(in - n_before, in + n_samples);
+                    copied = true;
+                    const auto window = m_blanked.begin() + n_before + start;
+                    std::fill(window + pulse.first, window + pulse.second, 0);
+                }
+            }
+            return copied ? &m_blanked[n_before] : in;
+        }
+
         void frame_sync_impl::copy_input(gr_complex *dst, const gr_complex *src, uint32_t n) const
         {
             if (m_invert_iq)
@@ -1251,6 +1273,8 @@ namespace gr
                 break;
             }
 
+            if (m_state != SFO_COMPENSATION) // in the symbols of the frame, fft_demod does this
+                in = blank_pulses(in, ninput_items[0]);
             downsample(in);
 
             if (m_use_carriers && (m_state == SYNC || m_pattern.is_active()))
