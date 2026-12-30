@@ -2,19 +2,19 @@
 
 **Snapshot date** — 2026-12-30
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. In a [live test](#live-test-of-the-channel-filter-c2609d8) near the limits, 1,711 of 2,575 packets arrived, compared with 1,630 with the previous filter and 548 with `multi-sf-rx`. Since `bc8cc70`, a [second filter around the carrier](#filter-around-the-carrier-bc8cc70) helps more the further the carrier is off. In a [live test](#live-test-of-the-filter-around-the-carrier-bc8cc70), it brought 0.15 dB with weak packets at 7 kHz and 0.57 dB at 27 kHz. Since `bcf6843`, a [search for weak preambles](#search-for-weak-preambles-beside-the-channel-bcf6843) beside the channel helps in the same way. In a [live test](#live-test-of-the-search-for-weak-preambles-bcf6843), it brought another 0.13 dB at 7 kHz and 1.07 dB at 27 kHz. Since `fa8d688`, this search no longer loses packets next to a much stronger signal [on a neighbor channel](#neighbor-channel-with-the-same-sf-fa8d688). In a [live test](#live-test-with-a-strong-neighbor-channel-fa8d688) with a neighbor 36 or 39 dB stronger, 1,164 of 1,200 packets arrived, compared with 1,091 without the fix. At SF10 and SF12, such a neighbor still got through the channel filter. Since `3ee48c0`, a [Blackman window](#channel-filter-that-lowers-other-channels-more-3ee48c0) lowers it by 85 instead of 59 dB: 472 instead of 394 of 480 packets arrive from the recording of this test. The new filter hasn't received live yet.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. In a [live test](#live-test-of-the-channel-filter-c2609d8) near the limits, 1,711 of 2,575 packets arrived, compared with 1,630 with the previous filter and 548 with `multi-sf-rx`. Since `bc8cc70`, a [second filter around the carrier](#filter-around-the-carrier-bc8cc70) helps more the further the carrier is off. In a [live test](#live-test-of-the-filter-around-the-carrier-bc8cc70), it brought 0.15 dB with weak packets at 7 kHz and 0.57 dB at 27 kHz. Since `bcf6843`, a [search for weak preambles](#search-for-weak-preambles-beside-the-channel-bcf6843) beside the channel helps in the same way. In a [live test](#live-test-of-the-search-for-weak-preambles-bcf6843), it brought another 0.13 dB at 7 kHz and 1.07 dB at 27 kHz. Since `fa8d688`, this search no longer loses packets next to a much stronger signal [on a neighbor channel](#neighbor-channel-with-the-same-sf-fa8d688). In a [live test](#live-test-with-a-strong-neighbor-channel-fa8d688) with a neighbor 36 or 39 dB stronger, 1,164 of 1,200 packets arrived, compared with 1,091 without the fix. At SF10 and SF12, such a neighbor still got through the channel filter. Since `3ee48c0`, a [Blackman window](#channel-filter-that-lowers-other-channels-more-3ee48c0) lowers it by 85 instead of 59 dB: 472 instead of 394 of 480 packets arrive from the recording of this test. In a [live test](#live-test-of-the-deeper-channel-filter-3ee48c0) with new packets, 898 of 910 arrived, compared with 850 with the previous filter.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `3ee48c0` | 135/135 | `fork/multi-sf-better-sync` was at `d49e96a`, without `3ee48c0` |
+| `multi-sf-better-sync` | `3ee48c0` | 135/135 | `fork/multi-sf-better-sync` was at `8b4c4a1`, which has the same code |
 | `better-sync` (fixed SF) | `4f00eb8` | 120/120 | `fork/better-sync` is at `4d021dd`, which has the same code |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is at `86ffac6`, which only corrects a test |
 
-Remote tips were checked with `git ls-remote` on 2026-12-30 at 07:21, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-30 at 07:54, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -347,6 +347,30 @@ In the morning of 2026-12-30, `fa8d688` received live with the same setup, now w
 - **Without the neighbor:** all 110 wanted packets arrived.
 - **Load:** 27% of a core, recording included. No samples were lost.
 
+## Live test of the deeper channel filter (`3ee48c0`)
+
+Later that morning, `3ee48c0` received live with the same setup and new packets. The filter had been chosen with the recording of the test above. There were more packets at SF10 to SF12, longer pauses between the wanted packets, and a second part with the neighbor 200 kHz away. The LR1110 was always 39 dB stronger. At 200 kHz, the outer part of its signal is beyond the edge of the 500 kS/s. A replay gave exactly the same packets, and `fa8d688` with the previous filter got the same recordings.
+
+| Neighbor | Wanted packets | Sent | `fa8d688` | `3ee48c0`, live | Eight starting points, sent | `fa8d688` | `3ee48c0` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 150 kHz | SF6 | 120 | 113 | 113 | 960 | 899 | 886 |
+| 150 kHz | SF7 | 120 | 118 | 117 | 960 | 944 | 936 |
+| 150 kHz | SF10 | 180 | 163 | 180 | 1,440 | 1,292 | 1,438 |
+| 150 kHz | SF11 | 100 | 80 | 98 | 800 | 613 | 791 |
+| 150 kHz | SF12 | 70 | 62 | 70 | 560 | 490 | 560 |
+| 200 kHz | SF7 | 80 | 80 | 80 | 640 | 640 | 640 |
+| 200 kHz | SF10 | 100 | 100 | 100 | 800 | 798 | 800 |
+| 200 kHz | SF11 | 80 | 75 | 80 | 640 | 607 | 640 |
+| 200 kHz | SF12 | 60 | 59 | 60 | 480 | 465 | 480 |
+| Both | All | 910 | 850 | 898 | 7,280 | 6,748 | 7,171 |
+
+- **The [filter](#channel-filter-that-lowers-other-channels-more-3ee48c0) works:** 53 packets only arrive with it and 5 only without it. From eight starting points, it brings 5.8% of the sent packets (95% confidence 4.2 to 7.5%), and 14.1% (10.6 to 17.5%) at SF10 to SF12 with the neighbor 150 kHz away.
+- **Neighbor's packets:** none of the 5,137 is accepted. With `fa8d688`, it is 14.
+- **Either side:** with `fa8d688`, packets are also lost at SF10 to SF12 with the neighbor below the channel, unlike at SF10 in the test above.
+- **Still lost:** at SF6 with the neighbor below the channel, 53 of 60 packets arrive, and 57 of 60 at SF7. Both versions lose about the same there, see [next steps](#4-find-the-loss-at-sf6-next-to-a-strong-neighbor-below-the-channel). With the neighbor above, all 120 arrive.
+- **Without the neighbor:** all 90 wanted packets arrived.
+- **Load:** at most 26% of a core, recording included. No samples were lost.
+
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
 **Cause of the foreign packets.** `0x12` and the words that get through differ in one of the two sync symbols only. In the nine cases of the live test, this symbol was weak, and noise or the other packet was about as strong at the expected bin. The old check compared powers only. The phase tells them apart: upchirps and sync symbols of one transmitter lie on one phase line, whose slope is the carrier offset. In at least six of the nine cases, the symbol that was sent fits this line and the expected bin doesn't.
@@ -580,7 +604,17 @@ In a [live test](#live-test-with-a-strong-neighbor-channel-fa8d688), a signal 15
 - **Not changed:** the filter around the carrier in [centred_filter.cc](lib/centred_filter.cc) keeps its Hamming window. A Blackman window there receives no more and takes 5% more computing time with overlaps. `lora_rx` for one SF doesn't need the change either: with its cutoff of 0.5, it receives 4,735 instead of 4,734 of the 4,800 packets.
 - **Alternative:** a Kaiser window (7.0) with a transition of 0.26 needs only 51 taps and receives about the same, but lowers the near edge of the other channel less.
 - **Checks:** 135 of 135 tests pass. Test: 015 in [qa_multi_sf.py](python/lora_sdr/qa_multi_sf.py), which fails with the Hamming window. Test 014 there now has 300 instead of 150 frames per SF, because other noise was enough to miss its limit.
-- **Not tested live:** see [next steps](#4-test-the-new-channel-filter-live).
+- **Live:** see the [live test](#live-test-of-the-deeper-channel-filter-3ee48c0).
+
+First trials with other filters and the recording of the first live test next to a strong neighbor, from four starting points:
+
+| First filter, cutoff / transition | Receiver | Taps | SF10, neighbor above | All |
+|---|---|---:|---:|---:|
+| 0.54 / 0.2, Hamming (before) | Multi-SF | 49 | 102 of 160 | 4,645 of 4,800 |
+| 0.54 / 0.2, Blackman (now) | Multi-SF | 67 | 156 | 4,707 |
+| 0.54 / 0.2, Hamming | one SF | 49 | 102 | 4,645 |
+| 0.5 / 0.2, Hamming | one SF | 49 | 160 | 4,734 |
+| 0.56 / 0.12, Hamming (before `c2609d8`) | one SF | 81 | 157 | 4,506 |
 
 ## Neighbor channel with the same SF (`fa8d688`)
 
@@ -821,17 +855,9 @@ A gain control in the receive program, acting on the LimeSDR's analog gain, has 
 
 The [live test](#live-test-at-sf11-and-sf12-0ad21f9) had hardly any drift. A transmitter with a drifting carrier is needed that can also be made weak enough, for example the LR1110 with a second attenuator. Until then, add noise to its recordings from cold starts (`multisf_live_lr1110/`).
 
-### 4. Test the new channel filter live
+### 4. Find the loss at SF6 next to a strong neighbor below the channel
 
-The [Blackman window](#channel-filter-that-lowers-other-channels-more-3ee48c0) was chosen with the recording of the [live test](#live-test-with-a-strong-neighbor-channel-fa8d688) next to a strong neighbor. Repeat this test with new packets, mostly at SF10 to SF12, and compare `fa8d688` on the same recording. There, SF10 only lost packets with the neighbor above the channel, for an unknown reason. Neighbors at 200 kHz and with another SF haven't been tested live. For comparison, the first trials with the recording, from four starting points:
-
-| First filter, cutoff / transition | Receiver | Taps | SF10, neighbor above | All |
-|---|---|---:|---:|---:|
-| 0.54 / 0.2, Hamming (before) | Multi-SF | 49 | 102 of 160 | 4,645 of 4,800 |
-| 0.54 / 0.2, Blackman (now) | Multi-SF | 67 | 156 | 4,707 |
-| 0.54 / 0.2, Hamming | one SF | 49 | 102 | 4,645 |
-| 0.5 / 0.2, Hamming | one SF | 49 | 160 | 4,734 |
-| 0.56 / 0.12, Hamming (before `c2609d8`) | one SF | 81 | 157 | 4,506 |
+In both live tests, a neighbor 39 dB stronger and 150 kHz below the channel costs packets at SF6, and fewer at SF7. From eight starting points, SF6 gets 422 of 480 packets in the [second test](#live-test-of-the-deeper-channel-filter-3ee48c0), with the neighbor above the channel 464. In the [first test](#live-test-with-a-strong-neighbor-channel-fa8d688), it was 888 and 936 of 960. The search for weak preambles isn't the cause, because `bc8cc70` without it only gets 800 of these 960. The Blackman window makes no significant difference either. A neighbor below the channel leaves 3 to 4 dB more in the wanted channel than one above. A channel filter can't remove that, but whether it is the cause isn't known. Check first where the receiver loses these packets. The recordings are enough for that.
 
 ### 5. Foreign accepts during overlaps, only with a new idea
 
@@ -900,6 +926,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | `multisf_overlap_58b7d96/` | Live test with overlaps: the same, plus a rehearsal with simulated signals (`sim_air.py`). Results in `result.txt` |
 | `multisf_offset_0ad21f9/` | Live test at SF11 and SF12: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_filter_c2609d8/` | Live test of the channel filter: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
+| `multisf_window_3ee48c0/` | Live test of the deeper channel filter: plans, sender logs, recordings and scripts. Results in `README.txt` and `result.txt` |
 | `multisf_neighbour_fa8d688/` | Live test with a strong neighbor channel: plans, sender logs, recordings and scripts, receivers for one SF (`one_sf/`) and other filters (`window/`). Results in `README.txt`, `result.txt` and `shifts.txt` |
 | `multisf_search_bcf6843/` | Live test of the search for weak preambles, with four carrier offsets: plans, sender logs, recordings and scripts. Results in `README.txt`, `result.txt` and `stages.txt` |
 | `multisf_centred_bc8cc70/` | Live test of the filter around the carrier, with three carrier offsets: plans, sender logs, recordings and scripts. Results in `README.txt`, `result.txt` and `stages.txt` |
