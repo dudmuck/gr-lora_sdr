@@ -573,6 +573,23 @@ namespace gr
             return merge_split_peak(bin, &limited_sum[0]);
         }
 
+        bool frame_sync_impl::is_wide_peak(int bin) const
+        {
+            const int n_steps = 2 * m_number_of_bins; // of half a bin
+            const auto sum = [&](int step) { // of all windows, without the noise
+                float power = -m_n_windows;
+                for (int i = 0; i < m_n_windows; i++)
+                    power += m_window_powers[(m_oldest_window + i) % m_n_up_req * n_steps + mod(2 * bin + step, n_steps)];
+                return power;
+            };
+            float peak = 0, beside = 0;
+            for (int step = -2; step <= 2; step++)
+                peak = std::max(peak, sum(step));
+            for (int step = 5; step <= 8; step++) // a chirp between two bins has little power there
+                beside += (sum(-step) + sum(step)) / 8;
+            return beside > MAX_POWER_BESIDE_PEAK * peak;
+        }
+
         void frame_sync_impl::downsample(const gr_complex *samples)
         {
             for (uint32_t ii = 0; ii < m_number_of_bins; ii++)
@@ -595,7 +612,15 @@ namespace gr
 
             // noise or another signal can have the highest bin in some of the windows
             const bool all_match = symbol_cnt == (int)(m_n_up_req);
-            return all_match ? most_frequent(&preamb_up_vals[0], preamb_up_vals.size()) : common_peak();
+            const int peak = all_match ? most_frequent(&preamb_up_vals[0], preamb_up_vals.size()) : common_peak();
+            if (peak == -1 || !is_wide_peak(peak))
+                return peak;
+            if (all_match)
+            { // go on without the oldest value
+                std::copy(preamb_up_vals.begin() + 1, preamb_up_vals.end(), preamb_up_vals.begin());
+                symbol_cnt--;
+            }
+            return -1;
         }
 
         int frame_sync_impl::matching_windows(int bin) const

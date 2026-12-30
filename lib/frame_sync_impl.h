@@ -47,6 +47,7 @@ namespace gr
       static constexpr float MIN_COHERENCE = 0.9f; ///< of the upchirps, to use them in refine_frac_offsets()
       static constexpr int MAX_DRIFT = 25;         ///< highest carrier drift there, in 1/100 bin per symbol
       static constexpr double FALSE_SUM_RATE = 2e-4; ///< false peaks that common_peak() finds in noise, per window
+      static constexpr float MAX_POWER_BESIDE_PEAK = 0.25f; ///< of an upchirp in the search for a preamble, relative to the peak
       static constexpr float MIN_NET_ID_POWER = 0.3f; ///< of each one, relative to the upchirps, for find_disturbed_net_ids()
       static constexpr float MAX_NET_ID_POWER = 2;    ///< of one of another sync word there, relative to the strongest upchirp
       static constexpr float MIN_NET_ID_SUM = 8;      ///< of both together, relative to the mean of the bins. Seldom reached by noise.
@@ -272,6 +273,13 @@ namespace gr
           *          a preamble whose frequency and time offsets put it there, where a bin only gets 40% of its power.
           */
       int common_peak() const;
+
+      /**
+          *  \brief  True when much of the power of the stored windows is beside a peak. An upchirp has nearly all of it in the peak.
+          *          A strong signal on the channel below sends a short pulse in here whenever its frequency jumps back at the
+          *          end of a chirp. With the same spreading factor, this is in the same bins of every window, like a preamble.
+          */
+      bool is_wide_peak(int bin) const;
 
       /**
           *  \brief  Get the power in each bin of the last get_symbol_val(), divided by their mean. Returns the mean.
