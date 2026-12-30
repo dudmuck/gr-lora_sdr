@@ -1,20 +1,20 @@
 # Multi-SF LoRa receiver status and next steps
 
-**Snapshot date** — 2026-12-29
+**Snapshot date** — 2026-12-30
 
-**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. In a [live test](#live-test-of-the-channel-filter-c2609d8) near the limits, 1,711 of 2,575 packets arrived, compared with 1,630 with the previous filter and 548 with `multi-sf-rx`. Since `bc8cc70`, a [second filter around the carrier](#filter-around-the-carrier-bc8cc70) helps more the further the carrier is off. In a [live test](#live-test-of-the-filter-around-the-carrier-bc8cc70), it brought 0.15 dB with weak packets at 7 kHz and 0.57 dB at 27 kHz. Since `bcf6843`, a [search for weak preambles](#search-for-weak-preambles-beside-the-channel-bcf6843) beside the channel helps in the same way. In the latest [live test](#live-test-of-the-search-for-weak-preambles-bcf6843), it brought another 0.13 dB at 7 kHz and 1.07 dB at 27 kHz.
+**Resume here.** The branch `multi-sf-better-sync` merges a better soft decoder, better synchronization, a deinterleaver fix and a faster preamble search into the Multi-SF receiver. It receives more than `multi-sf-rx` in every comparison, needs less CPU time and accepts no more packets from networks with a similar sync word. Start with the [performance report](docs/multi_sf_performance.html). It received all packets in a live test at normal signal levels. In a live test with overlapping packets near the limits, it received 1,012 of 1,240 weaker packets, compared with 904 for `multi-sf-rx`. Since then, a check of the sync word's phase has reduced the packets accepted from such networks (`d0f6b2b`). A short live test with `2ac8490`, which has neither the common offset nor the second attempt described below, passed: 445 of 490 weaker packets near the limits arrived. With automatic gain on the LimeSDR, all 231 single packets arrived, and overlapping packets about as well as with fixed gain. Upstream `master` (`9b51855`) is merged since `94fc086`, and reception is unchanged. Since `9240820`, the result no longer depends on how full the input buffer is. Since `a39ffb1`, a [very short packet](#fixed-stop-after-a-very-short-packet-a39ffb1) no longer stops the receiver. Since `0ad21f9`, the soft decoder uses [one common offset](#common-offset-at-sf11-and-sf12-0ad21f9) for all symbols of a block at SF11 and SF12. This brings more of the weakest packets there: 222 of 360 in a [live test](#live-test-at-sf11-and-sf12-0ad21f9) near the limit, compared with 146 without it. Since `277012b`, the soft decoder makes a [second attempt](#second-attempt-after-a-wrong-crc-277012b) when the CRC is wrong: in a [live test](#live-test-of-the-second-attempt-277012b) near the limits, 1,862 of 2,575 packets arrived, compared with 1,619 without it and 817 with `multi-sf-rx`. Since `3d7f0a4`, the output marks these [corrected packets](#mark-for-corrected-packets-3d7f0a4). Since `a6cf683`, the check of the sync word also works [when the carrier offset is wrong by one bin](#sync-word-check-with-a-wrong-carrier-offset-a6cf683): 4 instead of 9 of 98,784 foreign packets get through in the simulated overlaps. Since `79cfb63`, the second attempt [chooses by probability](#choice-by-probability-in-the-second-attempt-79cfb63) instead of fixed limits: in another [live test](#live-test-of-the-choice-by-probability-79cfb63), 1,686 of 2,575 packets arrived, compared with 1,646 with fixed limits, 1,388 without a second attempt and 609 with `multi-sf-rx`. Since `c2609d8`, the [channel filter](#channel-filter-with-a-lower-cutoff-c2609d8) has a lower cutoff and a wider transition, which brings about 0.13 dB with weak packets. In a [live test](#live-test-of-the-channel-filter-c2609d8) near the limits, 1,711 of 2,575 packets arrived, compared with 1,630 with the previous filter and 548 with `multi-sf-rx`. Since `bc8cc70`, a [second filter around the carrier](#filter-around-the-carrier-bc8cc70) helps more the further the carrier is off. In a [live test](#live-test-of-the-filter-around-the-carrier-bc8cc70), it brought 0.15 dB with weak packets at 7 kHz and 0.57 dB at 27 kHz. Since `bcf6843`, a [search for weak preambles](#search-for-weak-preambles-beside-the-channel-bcf6843) beside the channel helps in the same way. In the latest [live test](#live-test-of-the-search-for-weak-preambles-bcf6843), it brought another 0.13 dB at 7 kHz and 1.07 dB at 27 kHz. Since `fa8d688`, this search no longer loses packets next to a much stronger signal [on a neighbor channel](#neighbor-channel-with-the-same-sf-fa8d688). This is only simulated so far.
 
 ## Branches and verification
 
 | Branch | Reviewed tip | Tests passed | Remote |
 |---|---|---:|---|
-| `multi-sf-better-sync` | `bcf6843` | 133/133 | `fork/multi-sf-better-sync` was at `b28fea0`, the same code |
-| `better-sync` (fixed SF) | `c3581be` | 119/119 | `fork/better-sync` was at `701fe5f`, the same code |
+| `multi-sf-better-sync` | `fa8d688` | 134/134 | `fork/multi-sf-better-sync` was at `a5b136d`, without `4f00eb8` |
+| `better-sync` (fixed SF) | `4f00eb8` | 120/120 | `fork/better-sync` was at `c3581be`, one commit behind |
 | `multi-sf-rx` | `0f2a1e3` | 88/88 | `fork/multi-sf-rx` is the same |
 | `sf5-sf6` | `64710f9` | 77/77 | `fork/sf5-sf6` is the same |
 | `long-interleaving` | `6ce38dd` | 35/35 | `fork/long-interleaving` is at `86ffac6`, which only corrects a test |
 
-Remote tips were checked with `git ls-remote` on 2026-12-29 at 21:12, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then, and `better-sync` probably too. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
+Remote tips were checked with `git ls-remote` on 2026-12-30 at 04:47, before this document was committed. If you read this on the fork, `multi-sf-better-sync` has been pushed since then, and `better-sync` probably too. `fork/master` is at `9b51855`. Upstream's `master` is one merge ahead (`7a050b8`, pull request #174), which isn't in these branches yet. The four latest commits of `9b51855` are merged into all branches of this table and into `soft-block-decoder`, see [below](#merge-of-upstream-master-94fc086).
 
 `better-sync` was built on `soft-block-decoder` (now `f2b1355`, 82/82 tests, no branch on the fork), which is based on `sf5-sf6`. `multi-sf-rx` now has the deinterleaver fix and the fix for the end of a file too. They didn't change what it receives from three live recordings, so the comparisons below still apply.
 
@@ -78,6 +78,7 @@ If GNU Radio cannot create `fftw_wisdom.lock` in the user cache, run `mkdir -p "
 | `bc8cc70` | Header and payload come through a second filter around the carrier, see [below](#filter-around-the-carrier-bc8cc70). |
 | `98e6a98` | Merge of `better-sync` with `f6193fa` and `e7e4de3`: the end of weak preambles is found more often, see [below](#search-for-weak-preambles-beside-the-channel-bcf6843). |
 | `bcf6843` | Option `carrier_search` of the Multi-SF receiver, to switch off the second part of it. |
+| `fa8d688` | Merge of `better-sync` with `4f00eb8`: pieces of chirps from a neighbor channel are no longer taken for the end of a preamble, see [below](#neighbor-channel-with-the-same-sf-fa8d688). |
 
 ## Full receiver (`79cfb63`)
 
@@ -323,7 +324,7 @@ The weak packets were sent 0.5 dB stronger at 27 kHz, so compare only within a r
 - **Wrong payloads with a valid CRC:** 6, the same number as with `bc8cc70`. 3 of the 530 [marked](#mark-for-corrected-packets-3d7f0a4) packets are wrong. One SF5 packet is wrong in 4 of 16 bytes, the others only in one of the last two bytes.
 - **Foreign packets:** of the 460 weaker packets close to the channel, receivers with six other sync words accepted none.
 - **Load:** 23 to 31% of a core, recording included. No samples were lost.
-- **Not covered:** a strong signal on a neighbor channel, see [next steps](#4-examine-the-search-next-to-a-strong-neighbor-channel).
+- **Not covered:** a strong signal on a neighbor channel, see [next steps](#4-test-a-strong-neighbor-channel-live).
 
 ## Sync word check with the phase of the preamble (`d0f6b2b`)
 
@@ -533,6 +534,30 @@ The recordings of the [live test](#live-test-of-the-second-attempt-277012b) near
 - **How it gets there:** the `frame_info` tag at the start of a packet is made before the payload is decoded. So `fft_demod` adds the result to the tag of the payload, and `header_decoder` and `dewhitening` pass it on as a tag of its own, `crc_corrected`.
 - **Tests:** 011 in [qa_block_decoding.py](python/lora_sdr/qa_block_decoding.py), 004 in [qa_crc_verif.py](python/lora_sdr/qa_crc_verif.py), 010 in [qa_weak_frames.py](python/lora_sdr/qa_weak_frames.py), 004 and 012 in [qa_multi_sf.py](python/lora_sdr/qa_multi_sf.py).
 
+## Neighbor channel with the same SF (`fa8d688`)
+
+With the [search for weak preambles](#search-for-weak-preambles-beside-the-channel-bcf6843), the simulation lost about 1% more packets next to a much stronger signal 150 kHz away.
+
+**Cause.** The carrier search moves the filter up to 1/4 of the bandwidth towards the neighbor, which lets a part of each of its chirps through. With the same SF, these pieces repeat from symbol to symbol and pass for two network identifiers and two downchirps. The receiver takes them for the end of a preamble, starts there and misses the wanted packet. 122 of 144 such false ends were within the neighbor's own preambles.
+
+**Fix (`4f00eb8` on `better-sync`).** A whole chirp has its power in one or two bins, a piece has a wide peak. In [sync_pattern](lib/sync_pattern.cc), the four symbols together now need at least twice the mean power of the bins 2 and 3 beside them (`MIN_SHARPNESS`). In the logged cases, all false ends were below 2 and the right ones above 2.5, weak packets included. The rule also applies to the normal search.
+
+| Simulated, stronger signal without pauses | Sent | `bc8cc70` | `bcf6843` | `fa8d688` |
+|---|---:|---:|---:|---:|
+| 150 kHz away, 24 to 54 dB stronger | 5,040 | 4,450 | 4,391 | 4,460 |
+| Of these, with the same SF (SF7, SF10) | 2,016 | 1,821 | 1,755 | 1,823 |
+| 200 kHz away, 42 to 66 dB stronger | 4,200 | 3,841 | 3,848 | 3,857 |
+| Weaker packets of overlaps, 56 SF pairs | 41,160 | 31,235 | 31,385 | 31,385 |
+| Stronger packets in these overlaps | 183,140 | 183,122 | 183,102 | 183,105 |
+| TX `0x12`, six foreign RX words during overlaps | 98,784 | 5 | 7 | 7 |
+
+- **New signals:** the rule was chosen with some of the signals of the first rows. With others (one SF at a time, 11 SF pairs, 150 and 175 kHz, normal and inverted IQ), 19,664 instead of 19,383 of 20,832 packets arrive. Without the carrier search, it is 19,619, before 19,536.
+- **Choice of the limit:** 1.5, 2 and 3 gave 3,441, 3,448 and 3,444 of 4,032 packets. With 3, a weak packet of a live recording was lost.
+- **Recordings:** the six recordings of the [live test](#live-test-of-the-search-for-weak-preambles-bcf6843) near the limits give exactly the same packets as before.
+- **Load:** unchanged. From a file at 125 kHz, noise takes 2.5% of a core (before 2.4%), overlaps 6.6% (6.6%) and weak packets 3.1% (3.0%).
+- **Checks:** 134 of 134 tests pass. Test: 014 in [qa_channel_filter.py](python/lora_sdr/qa_channel_filter.py), which fails without the rule.
+- **Not tested live:** see [next steps](#4-test-a-strong-neighbor-channel-live).
+
 ## Search for weak preambles beside the channel (`bcf6843`)
 
 The last symbols of the preamble tell the receiver which network a packet belongs to and where its header begins. Many weak packets were lost because the receiver noticed the preamble, but did not recognize these symbols behind the filter around the channel. Two changes help:
@@ -558,8 +583,8 @@ The last symbols of the preamble tell the receiver which network a packet belong
 - **Large offsets:** at 27 kHz, the receiver needs 0.4 dB more signal than at 7 kHz, before 1.2 dB. 113 of the 927 packets there are not found at all, before 337. At 7 kHz, it is 121 instead of 182.
 - **Overlaps:** the tolerance to the other packet changes by 0.03 dB on average in the simulation (−0.02 to 0.11 dB).
 - **Cost in the middle of the channel:** five more searches find a wrong end more often. In a simulation with one SF and the carrier less than 4 kHz off, 5,887 instead of 5,910 of 6,000 packets arrive (SF5 to SF9), and 5,877 instead of 5,909 with 16 upchirps. It was twice as much before this rule: when the normal search finds the end and the carrier is within 1/16 of the bandwidth of the middle, its result stays. A higher limit for the five carriers would avoid the rest, but costs more packets beside the channel. The [live test](#live-test-of-the-search-for-weak-preambles-bcf6843) didn't show this loss.
-- **Cost with a strong neighbor:** with a signal 150 kHz away that is 24 to 54 dB stronger and has no pauses, 4,391 instead of 4,450 of 5,040 packets arrive (4,441 with `carrier_search=False`). Most of them are lost when the neighbor uses the same SF. The filters beside the channel let more of the neighbor through, but this has not been examined further. At 200 kHz, it is 3,848 instead of 3,841 of 4,200. The receiver for one SF loses less at 150 kHz: 4,497 arrive with the carrier search and 4,527 without it.
-- **Stronger packets:** 38 instead of 18 are lost in the simulated overlaps. Nearly all the additional ones are SF5 packets above SF10, also because of the carrier search. In the recordings, the number is the same as before.
+- **Cost with a strong neighbor:** with a signal 150 kHz away that is 24 to 54 dB stronger and has no pauses, 4,391 instead of 4,450 of 5,040 packets arrive (4,441 with `carrier_search=False`). Most of them are lost when the neighbor uses the same SF. At 200 kHz, it is 3,848 instead of 3,841 of 4,200. This is solved since `fa8d688`, see [above](#neighbor-channel-with-the-same-sf-fa8d688).
+- **Stronger packets:** 38 instead of 18 are lost in the simulated overlaps. Nearly all the additional ones are SF5 packets above SF10, also because of the carrier search. Since `fa8d688`, it is 35. In the recordings, the number is the same as before.
 - **Wrong payloads with a valid CRC:** 4 in the recordings, before 5.
 - **Load:** at the simulated pace of a radio, noise takes 36% of a core instead of 32% at 125 kHz, and 79% instead of 76% at 1 MHz. Traffic takes 44% as before, and 183% instead of 180%. Two runs of one version differ by up to 8%. From a file, a recording with many overlaps takes about 18% more computing time with the carrier search than without it.
 - **Limit:** a carrier more than 1/4 of the bandwidth off can't be found, because the downchirps don't tell it unambiguously.
@@ -748,9 +773,9 @@ A gain control in the receive program, acting on the LimeSDR's analog gain, has 
 
 The [live test](#live-test-at-sf11-and-sf12-0ad21f9) had hardly any drift. A transmitter with a drifting carrier is needed that can also be made weak enough, for example the LR1110 with a second attenuator. Until then, add noise to its recordings from cold starts (`multisf_live_lr1110/`).
 
-### 4. Examine the search next to a strong neighbor channel
+### 4. Test a strong neighbor channel live
 
-In the simulation, the [carrier search](#search-for-weak-preambles-beside-the-channel-bcf6843) loses about 1% of the packets when a much stronger signal 150 kHz away has no pauses, mainly when it uses the same SF. Find out how it disturbs the search, for example by comparing the power inside and outside the channel first. Then test it live, with the two transmitters on different channels.
+The [fix for a neighbor with the same SF](#neighbor-channel-with-the-same-sf-fa8d688) is only simulated. The live test needs both transmitters at once, on channels 150 kHz apart, and the neighbor with the same SF, as much stronger as the setup allows and with short pauses. Compare `bcf6843` and `carrier_search=False` on the same recording. Many short packets of the neighbor show the most, because the false ends come from its preambles.
 
 ### 5. Foreign accepts during overlaps, only with a new idea
 
@@ -799,6 +824,7 @@ Paths below are relative to the sibling capture directory. The review's temporar
 | Path | Contents |
 |---|---|
 | `multi_sf_report/README.txt`, `multi_sf_report/79cfb63/` | Report rebuild instructions and raw results of both versions |
+| `multi_sf_report/neighbour_search/` | `fa8d688`: cause of the loss next to a strong neighbor channel, comparison of the limits, scripts and results. Start with `README.txt` |
 | `multi_sf_report/carrier_search/` | `bcf6843`: search for weak preambles, comparison of the rules, scripts and results. Start with `README.txt`. The first attempts are in `multi_sf_report/side_search/` |
 | `tools/sens/analysis/centred_filter/` | `9ddee87`, `bc8cc70`: filter around the carrier, first for one SF, then for the complete block (`multi_sf/`). Patches, scripts and results. Start with `README.txt` |
 | `multi_sf_report/channel_filter_2/` | `c2609d8`: comparison of the filters, calculation, scripts and results. Start with `README.txt` |
