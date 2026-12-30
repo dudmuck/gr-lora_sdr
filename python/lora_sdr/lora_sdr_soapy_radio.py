@@ -267,8 +267,9 @@ class lora_sdr_soapy_radio(gr.hier_block2):
 
     Input (only with transmit): bursts. The first sample has the length tag, and a tag tx_time with a value like that of rx_time.
         Without tx_time, the burst is sent as soon as possible. A tag tx_freq gives the frequency of the burst in Hz, instead of the
-        parameter tx_freq. The radio is only tuned between two bursts. For the LimeSDR, tx_bandwidth has to cover twice the largest
-        distance from the parameter tx_freq. Samples in between are left out. The amplitude is 1 at most.
+        parameter tx_freq. The radio is only tuned between two bursts, which usually takes 3 to 5 ms with a LimeSDR Mini 2, so
+        leave at least 20 ms between them. For the LimeSDR, tx_bandwidth has to cover twice the largest distance from the parameter
+        tx_freq. Samples in between are left out. The amplitude is 1 at most.
     Output: received samples
     Message ports:
         tx_status: a dictionary for each burst: result is "sent", "late", "overlap", when it would start before the end
