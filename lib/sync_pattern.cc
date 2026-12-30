@@ -115,6 +115,18 @@ namespace gr {
             if (id_sum + down_sum < m_min_sum)
                 return false;
 
+            // The powers around the peaks, without the bins that also get power when the peak is between two of them
+            float peak = 0, around = 0;
+            for (int i = 0; i < 4; i++) {
+                const std::vector<float> &power = i < 2 ? m_windows[first + i].up : m_windows[first + i].down;
+                const int bin = i < 2 ? m_net_ids[i] + offset : m_down_bin;
+                peak += power_at(power, bin) / noise[i];
+                for (int distance : {-3, -2, 2, 3})
+                    around += power_at(power, bin + distance) / noise[i] / 4;
+            }
+            if (peak < MIN_SHARPNESS * around)
+                return false;
+
             const float down_amplitude = std::sqrt(std::min(power_at(down_1.down, m_down_bin) / noise[2], power_at(down_2.down, m_down_bin) / noise[3]));
             bool is_right = down_amplitude >= min_amplitude;
             for (int i = 0; i < 2; i++) {
