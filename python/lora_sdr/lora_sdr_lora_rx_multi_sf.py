@@ -4,6 +4,7 @@
 
 import pmt
 from gnuradio import blocks, gr
+from gnuradio.fft import window
 from gnuradio.filter import firdes
 
 from . import lora_sdr_python as lora_sdr
@@ -107,8 +108,11 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             # The filter to find a frame. A wider one lets more noise in. A narrower one cuts off a part of the signal,
             # which costs packets when another spreading factor on the channel is the limit and not the noise. The wide
             # transition loses less than a steep one when the carrier is off, by up to nearly bw / 4, the most frame_sync
-            # can correct. The second output is the unfiltered signal for the filter around the carrier in frame_sync.
-            self.input_buffer = lora_sdr.channel_filter(firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw))
+            # can correct. A slow frame can be received far below the noise, so what is left of a strong signal in the next
+            # channel has to be very weak. The Blackman window does that, the usual Hamming window doesn't.
+            # The second output is the unfiltered signal for the filter around the carrier in frame_sync.
+            taps = firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw, window.WIN_BLACKMAN)
+            self.input_buffer = lora_sdr.channel_filter(taps)
         else:
             self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
         # The port is needed: without it, the call has no effect on a block with any number of outputs.

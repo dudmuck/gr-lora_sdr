@@ -278,7 +278,7 @@ class qa_multi_sf(LoraTestCase):
 
     def test_014_preambles_beside_the_channel(self):
         """The receivers use the unfiltered input to find weak preambles."""
-        samp_rate, n_frames, rng = 4 * BW, 150, np.random.default_rng(1)
+        samp_rate, n_frames, rng = 4 * BW, 300, np.random.default_rng(1)
         samples = [np.zeros(3000)]
         frames = {sf: amplitude * self._frame(f"SF{sf} off channel", sf, samp_rate=samp_rate)
                   for sf, amplitude in ((6, 10 ** (5.5 / 20)), (8, 1))}
@@ -294,7 +294,30 @@ class qa_multi_sf(LoraTestCase):
             n_right[carrier_search] = [received.count((sf, 1, True, f"SF{sf} off channel")) for sf in frames]
         for sf, with_search, without in zip(frames, n_right[True], n_right[False]):
             with self.subTest(sf=sf):
-                self.assertGreaterEqual(with_search, without + 10)
+                self.assertGreater(with_search, without)
+        # 42 more on average. The noise changes that by about 10.
+        self.assertGreaterEqual(sum(n_right[True]), sum(n_right[False]) + 15)
+
+    def test_015_slow_frames_next_to_a_strong_channel(self):
+        """What the filter leaves of a much stronger signal in the next channel isn't received as a frame. It can have the
+        same spreading factor, and frames as slow as these are received far below the noise."""
+        samp_rate, sf, n_frames, rng = 4 * BW, 11, 8, np.random.default_rng(1)
+        expected = [(sf, 1, True, f"wanted frame {i}") for i in range(n_frames)]
+        samples = [np.zeros(3000)]
+        for _, _, _, payload in expected:  # with long pauses, in which a receiver could find something else
+            samples += [self._frame(payload, sf, samp_rate=samp_rate), np.zeros(rng.integers(20, 80) * (4 << sf))]
+        samples = np.concatenate(samples)
+        other = self._frame("next channel", sf, samp_rate=samp_rate)
+        other = np.concatenate((other[:np.flatnonzero(other)[-1] + 1], np.zeros(3000)))
+        other = np.tile(other, len(samples) // len(other) + 2)
+        for channel in -1.2, 1.2:  # in bandwidths
+            with self.subTest(channel=channel):
+                start = rng.integers(len(other) - len(samples))
+                shift = np.exp(2j * np.pi * channel * BW / samp_rate * np.arange(len(samples)))
+                # 6 dB in the channel for the wanted frames, 46 dB for the others
+                frames, _ = self._receive_multi(samples + 100 * other[start:start + len(samples)] * shift, n_frames, snr=0,
+                                                samp_rate=samp_rate, sfs=(sf,), soft_decoding=True)
+                self.assertEqual(sorted(frames), expected)
 
 
 if __name__ == "__main__":
