@@ -119,7 +119,6 @@ class _Sink(gr.sync_block):
         self.offset = 0  # present difference from it
         # A digital mixer behind the input. The LimeSDR has one.
         self.has_mixer = "BB" in device.listFrequencies(TX, 0)
-        self.stopped = False
 
     def start(self):
         self.left = 0  # samples of the burst that are still to come
@@ -127,12 +126,10 @@ class _Sink(gr.sync_block):
         self.end_time = 0  # of the last burst
         self.end_host_time = 0  # the same in the time of the computer, in s
         self.pending, self.finished = [], []  # reports
-        self.stopped = False
         self.device.activateStream(self.stream)
         return True
 
     def stop(self):
-        self.stopped = True
         if self.left and self.start_time is not None and self.n_sent:
             # The driver keeps a part of a packet until its end comes, and would send it with the next burst.
             self._write(np.zeros(1, np.complex64), True)
@@ -159,7 +156,7 @@ class _Sink(gr.sync_block):
         offset = freq - self.freq
         if offset == self.offset:
             return True
-        while self.clock.now() < self.end_time + self.delay and not self.stopped:
+        while self.clock.now() < self.end_time + self.delay and time.monotonic() < self.end_host_time + 1:
             time.sleep(0.001)  # the burst before is still being sent
         try:
             if not self.has_mixer:
@@ -180,12 +177,14 @@ class _Sink(gr.sync_block):
         """Decide when the burst is sent, or if it is left out"""
         tags = {pmt.symbol_to_string(tag.key): tag.value for tag in self.get_tags_in_range(0, position, position + 1)}
         self.left = pmt.to_long(tags[pmt.symbol_to_string(self.length_tag)])
-        while self.clock.sample_time is None and not self.stopped:
+        deadline = time.monotonic() + 5
+        while self.clock.sample_time is None and time.monotonic() < deadline:
             time.sleep(0.01)  # nothing received yet, so the time isn't known
-        if self.stopped:
+        tuned = self.clock.sample_time is not None and self._tune(pmt.to_double(tags["tx_freq"]) if "tx_freq" in tags else self.freq)
+        if self.clock.sample_time is None:  # or not any more, when the flowgraph has been stopped in the meantime
             self.start_time = None
+            self.logger.warn("burst left out: the radio receives nothing")
             return
-        tuned = self._tune(pmt.to_double(tags["tx_freq"]) if "tx_freq" in tags else self.freq)
         now, wanted = self.clock.now(), None
         if "tx_time" in tags:
             wanted = pmt.to_uint64(pmt.tuple_ref(tags["tx_time"], 0)) * SECOND + round(pmt.to_double(pmt.tuple_ref(tags["tx_time"], 1)) * SECOND)
@@ -203,8 +202,9 @@ class _Sink(gr.sync_block):
             before = start - self.clock.duration(1)
             if odd and before >= self.last_end_time:
                 self.start_time = before
-                while not self._write(np.zeros(1, np.complex64), False) and not self.stopped:
-                    pass
+                for _ in range(10):  # each one waits up to 0.1 s
+                    if self._write(np.zeros(1, np.complex64), False):
+                        break
         else:
             self.finished.append(report)
             self.logger.warn(f"burst left out: {result}, lead time {report['lead_time'] * 1e3:.1f} ms")
@@ -301,6 +301,7 @@ class lora_sdr_soapy_radio(gr.hier_block2):
                 device.setBandwidth(direction, 0, bandwidth)
             device.setFrequency(direction, 0, freq)
             device.setGain(direction, 0, gain)
+        self.sink = None
         clock = _Clock(device)
         if not packet_size and device.getHardwareKey().startswith("LimeSDR"):
             packet_size = 1020
@@ -312,6 +313,12 @@ class lora_sdr_soapy_radio(gr.hier_block2):
                 round_trip_delay = 96 if device.getHardwareKey().startswith("LimeSDR-Mini") else 0
             self.source.sink = self.sink = _Sink(device, clock, length_tag, lead_time, round_trip_delay, tx_freq)
             self.connect(self, self.sink)
+
+    def close(self):
+        """After the flowgraph has ended, to use the device for another radio block. This one can't be started again."""
+        for block in (self.source, self.sink):
+            if block:
+                self.device.closeStream(block.stream)
 
     def set_rx_freq(self, rx_freq):
         self.device.setFrequency(RX, 0, rx_freq)

@@ -60,6 +60,7 @@ class SimulatedLime:
     def setGain(self, direction, channel, gain): self._log("gain", direction)
     def getStreamMTU(self, stream): return 2 * PACKET
     def deactivateStream(self, stream): self._log("deactivate", stream)
+    def closeStream(self, stream): self._log("close", stream)
 
     def setFrequency(self, direction, channel, *name_and_freq):
         *name, freq = name_and_freq
@@ -75,7 +76,7 @@ class SimulatedLime:
     def activateStream(self, stream):
         self._log("activate", stream)
         if stream == RX:
-            self.start_time = time.monotonic()
+            self.next_packet, self.start_time = 0, time.monotonic()
 
     def getHardwareTime(self):
         assert self.calls[-1] != ("activate", RX) or self.next_packet, "sets the time to 0 before something is received"
@@ -363,6 +364,35 @@ class qa_soapy_radio(gr_unittest.TestCase):
         for (tick, burst), (delay, settings) in zip(device.sent(), answers):
             self.assertAlmostEqual(tick, end + delay * RATE, delta=3)
             np.testing.assert_allclose(burst, self._lora_frame(downlink, settings["sf"], settings["bw"], invert_iq=True, has_crc=False), atol=1e-3)
+
+    def test_009_radio_stops(self):
+        """The flowgraph can be stopped when the radio doesn't work any more, even if a burst waits for the end of the one before"""
+        device = SimulatedLime()
+        tb, gateway = gr.top_block(), Gateway()
+        radio = lora_sdr.lora_sdr_soapy_radio(device=device, samp_rate=RATE, transmit=True, tx_freq=925e6)
+        transmitter = lora_sdr.frame_tx(samp_rate=RATE)
+        tb.connect(transmitter, radio, blocks.null_sink(gr.sizeof_gr_complex))
+        tb.msg_connect((gateway, "out"), (transmitter, "in"))
+        tb.start()
+        time.sleep(0.1)
+        for number in range(2):
+            gateway.send(b"frame", center_freq=924e6 + 1e6 * number, tx_time=(0, 0.2 + 0.1 * number))
+        time.sleep(0.05)
+        tick, stopped = device.tick, device.tick()
+        device.tick = lambda: stopped
+
+        def stop():
+            tb.stop()
+            tb.wait()
+        thread = threading.Thread(target=stop)
+        thread.start()
+        thread.join(5)
+        in_time = not thread.is_alive()
+        device.tick = tick  # to end the test in any case
+        thread.join()
+        self.assertTrue(in_time)
+        radio.close()
+        self.assertEqual([call for call in device.calls if call[0] == "close"], [("close", RX), ("close", TX)])
 
     def _lora_frame(self, payload, sf, bw, **kind):
         transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, frame_zero_padd=0, **kind)
