@@ -60,8 +60,11 @@ namespace gr {
        * \param invert_iq the spectrum of the signal is mirrored, i.e. its preamble consists of downchirps:
        *        transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is
        *        the one set to standard IQ.
+       * \param carrier_search only with the second input: when the normal search for the end of a preamble comes near to its
+       *        limit, look for it in the second input, too, with filters around carriers beside the middle of the channel.
+       *        This finds more weak frames there, but needs more computing time.
        */
-      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false, bool invert_iq = false);
+      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false, bool invert_iq = false, bool carrier_search = true);
     };
 
   } // namespace lora_sdr

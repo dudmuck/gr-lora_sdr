@@ -23,9 +23,13 @@ class lora_sdr_lora_rx(gr.hier_block2):
     to find a frame, and then a narrower one around the carrier of the frame, which can be beside the middle of the channel.
     Don't filter the input to the channel yourself in this case. It has no effect when samp_rate is bw. The last frame of a
     recording needs about 30 chips after its end, which the filters hold back.
+
+    carrier_search has an effect only with channel_filter: when the end of a preamble can't be recognized clearly behind the
+    fixed filter, it is searched with filters around other carriers, too. This finds more weak frames beside the middle of the
+    channel, but needs more computing time.
     """
 
-    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False):
+    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False, carrier_search=True):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx",
                 gr.io_signature(1, 1, gr.sizeof_gr_complex*1),
@@ -52,6 +56,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.legacy_sf56 = legacy_sf56
         self.invert_iq = invert_iq
         self.channel_filter = channel_filter
+        self.carrier_search = carrier_search
         if legacy_sf56 and sf < 7 and (not impl_head or cr > 4):
             raise ValueError("legacy_sf56 needs an implicit header and a coding rate of 0 to 4 at SF5 and SF6")
 
@@ -62,7 +67,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.lora_sdr_header_decoder_0 = lora_sdr.header_decoder(impl_head, cr, pay_len, has_crc,ldro_mode ,self.print_header)
         self.lora_sdr_hamming_dec_0 = lora_sdr.hamming_dec(soft_decoding)
         self.lora_sdr_gray_mapping_0 = lora_sdr.gray_mapping(soft_decoding)
-        self.lora_sdr_frame_sync_0 = lora_sdr.frame_sync(center_freq, bw, sf, impl_head, sync_word,int(samp_rate/bw),8, legacy_sf56, invert_iq)
+        self.lora_sdr_frame_sync_0 = lora_sdr.frame_sync(center_freq, bw, sf, impl_head, sync_word,int(samp_rate/bw),8, legacy_sf56, invert_iq, carrier_search)
         self.lora_sdr_fft_demod_0 = lora_sdr.fft_demod( soft_decoding, True)
         self.lora_sdr_dewhitening_0 = lora_sdr.dewhitening()
         self.lora_sdr_deinterleaver_0 = lora_sdr.deinterleaver(soft_decoding)

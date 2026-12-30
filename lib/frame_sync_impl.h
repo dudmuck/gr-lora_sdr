@@ -56,6 +56,9 @@ namespace gr
       static constexpr float MAX_CLEAR_OTHER_POWER = 4;   ///< of such a one, relative to the strongest upchirp, instead of MAX_NET_ID_POWER
       static constexpr float MIN_FITTED_LEVEL = 1.5f;     ///< amplitude of the upchirps there, relative to the noise
       static constexpr float MIN_OTHER_ENERGY_GAIN = 1;   ///< of another sync word there, relative to the noise
+      static constexpr int N_CARRIERS = 5;                ///< in search_carriers(), from -1/4 to 1/4 of the bandwidth
+      static constexpr float MIN_CARRIER_STRENGTH = 0.7f; ///< of m_pattern, to search them
+      static constexpr float MAX_MIDDLE_CARRIER = 1 / 16.0f; ///< of the bandwidth, where the result of m_pattern is good enough
       static constexpr float MIN_SYNC_POWER = 0.1f;   ///< of the network identifiers and downchirps, relative to the upchirps
       static constexpr float MIN_SYNC_PEAK = 4;       ///< of each one, relative to the mean of the bins, to accept a lower power
       static constexpr float MIN_SYNC_PEAK_RATIO = 0.2f; ///< this part of the highest peak of the upchirps is enough, too
@@ -149,7 +152,15 @@ namespace gr
         float sto_frac, cfo_frac;
         std::vector<gr_complex> cfo_frac_correc, upchirps; ///< CFO_frac_correc, and preamble_upchirps
         std::vector<gr_complex> samples; ///< preamble_raw_up up to the detection, and all windows of m_pattern
+        std::vector<std::vector<float>> powers; ///< of the upchirps, for the start of the search
+        std::vector<gr_complex> unfiltered;     ///< samples of the second input, from the detection on
+        uint64_t unfiltered_end = 0;            ///< position after the last one
+        bool carrier_found;                     ///< search_carriers() has found the end, with these downchirps
+        int carrier_down_val;
       } m_pattern_state;               ///< what is needed to continue from the end of the pattern
+      bool m_carrier_search;           ///< use search_carriers() when there is a second input
+      bool m_use_carriers = false;     ///< both are true
+      sync_pattern m_carrier_pattern;  ///< for search_carriers()
       centred_filter m_filter; ///< for the unfiltered input
       bool m_should_log;   ///< indicate that the sync values should be logged
       // Long interleaving with implicit header: the parameters are needed at the start of a frame
@@ -397,6 +408,41 @@ namespace gr
           */
       bool is_pattern_end(const gr_complex *samples);
       /**
+          *  \brief  Set the bins and the sync word of m_pattern and m_carrier_pattern
+          */
+      void configure_patterns();
+      /**
+          *  \brief  Keep the samples of the second input that search_carriers() needs
+          *
+          *  \param  samples
+          *          The second input
+          *  \param  window
+          *          Start of the last window with an upchirp, to begin after a detection. -1 to go on with the present window.
+          */
+      void store_unfiltered(const gr_complex *samples, int window = -1);
+      /**
+          *  \brief  Look for the end of the preamble in the unfiltered signal, with m_filter around several carriers. The
+          *          filter of the first input cuts off a part of the signal when the carrier is beside the middle of the
+          *          channel. This takes time, so it is only done when m_pattern comes near to its limit. Returns true when the
+          *          window before the present one has the second downchirp.
+          */
+      bool search_carriers();
+      /**
+          *  \brief  Get samples from those of store_unfiltered(), with m_filter around a carrier
+          *
+          *  \param  out
+          *          The output. Keeps its values where there are no stored samples.
+          *  \param  n
+          *          The number of samples
+          *  \param  position
+          *          Position of the first one in the input
+          *  \param  step
+          *          Samples of the input from one to the next
+          *  \param  carrier
+          *          Frequency of the carrier in bins
+          */
+      void filter_stored(gr_complex *out, int n, int64_t position, int step, double carrier);
+      /**
           *  \brief  Set the state and the buffers as if all symbols of the preamble had been recognized
           */
       void resume_at_pattern_end();
@@ -483,7 +529,7 @@ namespace gr
       float determine_snr(const gr_complex *samples);
 
     public:
-      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56, bool invert_iq);
+      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56, bool invert_iq, bool carrier_search);
       ~frame_sync_impl();
 
       // Where all the action really happens

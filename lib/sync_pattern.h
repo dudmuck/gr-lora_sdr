@@ -25,8 +25,15 @@ namespace gr {
       /// Windows kept. With more upchirps, the oldest ones are dropped.
       static constexpr int MAX_WINDOWS = LENGTH + 3;
 
-      /// Set the number of bins and the symbols of the network identifiers. Stops the search.
-      void configure(int n_bins, const std::vector<uint16_t> &net_ids);
+      /**
+       *  \brief  Set the number of bins and the symbols of the network identifiers. Stops the search.
+       *
+       *  \param  max_down_bin
+       *          The downchirps are searched up to this distance from bin 0, or in all bins when it is 0
+       *  \param  length
+       *          LENGTH, or one less to recognize the pattern already in the window with the second downchirp
+       */
+      void configure(int n_bins, const std::vector<uint16_t> &net_ids, int max_down_bin = 0, int length = LENGTH);
 
       /**
        *  \brief  Start after the detection of a preamble
@@ -51,8 +58,10 @@ namespace gr {
       bool add(const std::vector<float> &up, const std::vector<float> &down);
 
       int n_windows() const { return m_windows.size(); }
-      int first_net_id() const { return n_windows() - LENGTH; } ///< its window, when add() returned true
+      int first_net_id() const { return n_windows() - m_length; } ///< its window, when add() returned true
       int down_bin() const { return m_down_bin; }               ///< bin of the downchirps, when add() returned true
+      /// Sum of the powers of the four symbols in the last windows, relative to the minimum for a pattern
+      float strength() const { return m_strength; }
 
     private:
       static constexpr double FALSE_RATE = 1e-3; ///< patterns found in noise, per window. Most of them don't get through the checks after this one.
@@ -72,6 +81,8 @@ namespace gr {
       };
       bool m_active = false;
       int m_n_bins = 0;
+      int m_length = LENGTH;
+      int m_first_down_bin = 0, m_n_down_bins = 0; ///< where the downchirps are searched
       std::vector<uint16_t> m_net_ids;
       float m_min_sum = 0;          ///< lowest sum of the powers of the four symbols, relative to the noise
       float m_level = 0;            ///< mean power of the upchirps
@@ -79,6 +90,7 @@ namespace gr {
       std::deque<window> m_windows;
       std::deque<float> m_noise;    ///< noise in a bin, of the upchirps from start() and of m_windows
       int m_down_bin = 0;
+      float m_strength = 0;
 
       /// Mean power without the highest bin and its neighbours
       float noise_power(const std::vector<float> &power) const;

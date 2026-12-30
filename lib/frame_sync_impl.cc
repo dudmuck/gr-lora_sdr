@@ -19,15 +19,15 @@ namespace gr
     {
 
         frame_sync::sptr
-        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
+        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search)
         {
-            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56, invert_iq));
+            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56, invert_iq, carrier_search));
         }
 
         /*
          * The private constructor
          */
-        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq)
+        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search)
             : gr::block("frame_sync",
                         gr::io_signature::make(1, 2, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
@@ -35,6 +35,7 @@ namespace gr
             m_state = DETECT;
             m_legacy_sf56 = legacy_sf56;
             m_invert_iq = invert_iq;
+            m_carrier_search = carrier_search;
             m_center_freq = center_freq;
             m_bw = bandwidth;
             m_sf = sf;
@@ -73,7 +74,7 @@ namespace gr
 
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
-            m_pattern.configure(m_number_of_bins, m_sync_words);
+            configure_patterns();
             m_filter.configure(m_os_factor);
 
             bin_idx = 0;
@@ -125,6 +126,7 @@ namespace gr
             // The filter also needs samples before a symbol, which can begin up to one sample early. GNU Radio has the same
             // history for both inputs.
             set_history(ninputs > 1 ? m_filter.length() + 2 : 1);
+            m_use_carriers = m_carrier_search && ninputs > 1;
             return true;
         }
 
@@ -827,6 +829,14 @@ namespace gr
                 additional_upchirps++;
         }
 
+        void frame_sync_impl::configure_patterns()
+        {
+            m_pattern.configure(m_number_of_bins, m_sync_words);
+            // Up to half the distance between two carriers, which moves the downchirps twice as much. The windows are earlier when
+            // the carrier is higher, so the one after the downchirps isn't complete for all of them.
+            m_carrier_pattern.configure(m_number_of_bins, m_sync_words, m_number_of_bins / 2 / (N_CARRIERS - 1) + 1, sync_pattern::LENGTH - 1);
+        }
+
         void frame_sync_impl::start_pattern()
         {
             // Without the check of the sync word, or when an identifier looks like an upchirp, there is no pattern
@@ -838,6 +848,7 @@ namespace gr
             for (int i = 0; i < up_symb_to_use; i++)
                 powers.push_back(symbol_powers(&preamble_upchirps[i * m_number_of_bins], &m_downchirp[0]));
             m_pattern.start(powers);
+            m_pattern_state.powers = powers;
             m_pattern_state.next_window = nitems_read(0);
             m_pattern_state.k_hat = k_hat;
             m_pattern_state.sto_frac = m_sto_frac;
@@ -871,7 +882,85 @@ namespace gr
             if (m_invert_iq)
                 volk_32fc_conjugate_32fc(&window[0], &window[0], m_number_of_bins);
             volk_32fc_x2_multiply_32fc(&window[0], &window[0], &m_pattern_state.cfo_frac_correc[0], m_number_of_bins);
-            return m_pattern.add(symbol_powers(&window[0], &m_downchirp[0]), symbol_powers(&window[0], &m_upchirp[0]));
+            const bool found = m_pattern.add(symbol_powers(&window[0], &m_downchirp[0]), symbol_powers(&window[0], &m_upchirp[0]));
+            // near the middle of the channel, the first input is as good, and one of several carriers is wrong more often
+            const bool in_middle = found && std::abs(symbol_distance(0, m_pattern.down_bin())) / 2.0 < MAX_MIDDLE_CARRIER * m_number_of_bins;
+            m_pattern_state.carrier_found = m_use_carriers && !in_middle && m_pattern.strength() >= MIN_CARRIER_STRENGTH && search_carriers();
+            return found || m_pattern_state.carrier_found;
+        }
+
+        void frame_sync_impl::store_unfiltered(const gr_complex *samples, int window)
+        {
+            std::vector<gr_complex> &stored = m_pattern_state.unfiltered;
+            const int n_before = history() - 1;
+            const uint64_t end = nitems_read(0) + std::max(window, 0) + m_samples_per_symbol;
+            if (window >= 0 || end > m_pattern_state.unfiltered_end + m_samples_per_symbol + n_before)
+            { // begin again, with all samples that are there before the window
+                stored.clear();
+                m_pattern_state.unfiltered_end = end - m_samples_per_symbol - n_before;
+            }
+            if (end <= m_pattern_state.unfiltered_end) // the same window again
+                return;
+            const size_t needed = (sync_pattern::MAX_WINDOWS + 1) * m_samples_per_symbol + n_before;
+            if (stored.size() > 2 * needed)
+                stored.erase(stored.begin(), stored.end() - needed);
+            const gr_complex *samples_end = samples + (end - nitems_read(0));
+            stored.insert(stored.end(), samples_end - (end - m_pattern_state.unfiltered_end), samples_end);
+            m_pattern_state.unfiltered_end = end;
+        }
+
+        void frame_sync_impl::filter_stored(gr_complex *out, int n, int64_t position, int step, double carrier)
+        {
+            const std::vector<gr_complex> &stored = m_pattern_state.unfiltered;
+            const int start = position - (int64_t)(m_pattern_state.unfiltered_end - stored.size());
+            // from here to there, all samples that the filter needs are stored
+            const int first = std::max(0, (m_filter.length() - start + step - 1) / step);
+            n = std::min(n, ((int)stored.size() - m_filter.length() - start) / step) - first;
+            if (n <= 0)
+                return;
+            const int n_phases = m_os_factor / step; // m_filter takes one sample per chip
+            std::vector<gr_complex> phase(n / n_phases + 1);
+            for (int i = 0; i < n_phases; i++)
+            {
+                const int n_chips = (n - i + n_phases - 1) / n_phases;
+                m_filter.filter(&phase[0], n_chips, &stored[0], 0, stored.size(), start + (first + i) * step, (m_invert_iq ? -carrier : carrier) / m_number_of_bins);
+                if (m_invert_iq)
+                    volk_32fc_conjugate_32fc(&phase[0], &phase[0], n_chips);
+                for (int k = 0; k < n_chips; k++)
+                    out[first + k * n_phases + i] = phase[k];
+            }
+        }
+
+        bool frame_sync_impl::search_carriers()
+        {
+            const int n_windows = m_pattern.n_windows() - 1; // without the present one
+            std::vector<gr_complex> window(m_number_of_bins);
+            float highest = 0;
+            for (int i = 0; i < N_CARRIERS; i++)
+            {
+                const int bin = (2 * i - (N_CARRIERS - 1)) * (int)m_number_of_bins / 4 / (N_CARRIERS - 1);
+                const double carrier = bin + m_pattern_state.cfo_frac;
+                const gr_complex step = gr_expj(-2 * M_PI * carrier / m_number_of_bins);
+                bool found = false;
+                m_carrier_pattern.start(m_pattern_state.powers);
+                for (int k = n_windows; k > 0 && m_carrier_pattern.is_active(); k--)
+                {
+                    // The upchirps are in bin 0. When the carrier is a bin higher, this means that they begin a chip later.
+                    const int64_t position = (int64_t)nitems_read(0) - k * (int64_t)m_samples_per_symbol + m_os_factor * bin +
+                                             (int)(m_os_factor / 2) - my_roundf(m_pattern_state.sto_frac * m_os_factor);
+                    std::fill(window.begin(), window.end(), 0);
+                    filter_stored(&window[0], m_number_of_bins, position, m_os_factor, carrier);
+                    gr_complex phase(1, 0);
+                    volk_32fc_s32fc_x2_rotator2_32fc(&window[0], &window[0], &step, &phase, m_number_of_bins);
+                    found = m_carrier_pattern.add(symbol_powers(&window[0], &m_downchirp[0]), symbol_powers(&window[0], &m_upchirp[0]));
+                }
+                if (found && m_carrier_pattern.strength() > highest)
+                {
+                    highest = m_carrier_pattern.strength();
+                    m_pattern_state.carrier_down_val = mod(2 * bin + m_carrier_pattern.down_bin(), m_number_of_bins);
+                }
+            }
+            return highest > 0;
         }
 
         void frame_sync_impl::resume_at_pattern_end()
@@ -891,6 +980,14 @@ namespace gr
             const uint32_t net_id_start = raw_up_index(additional_upchirps) - m_samples_per_symbol / 4;
             std::copy_n(stored.begin(), std::min(stored.size(), preamble_raw_up.size()), preamble_raw_up.begin());
             std::copy_n(stored.begin() + net_id_start, net_id_samp.size(), net_id_samp.begin());
+            if (m_pattern_state.carrier_found)
+            { // the same samples again, without the loss in the filter of the first input
+                down_val = m_pattern_state.carrier_down_val;
+                const double carrier = symbol_distance(0, down_val) / 2.0 + m_cfo_frac;
+                const int64_t start = (int64_t)(nitems_read(0) + m_samples_per_symbol) - (int64_t)stored.size();
+                filter_stored(&preamble_raw_up[0], std::min(stored.size(), preamble_raw_up.size()), start, 1, carrier);
+                filter_stored(&net_id_samp[0], net_id_samp.size(), start + net_id_start, 1, carrier);
+            }
             m_state = SYNC;
             symbol_cnt = QUARTER_DOWN;
         }
@@ -1060,7 +1157,7 @@ namespace gr
             net_id_samp.resize(m_samples_per_symbol * 2.5); // we should be able to move up to one quarter of symbol in each direction
             build_ref_chirps(&m_upchirp[0], &m_downchirp[0], m_sf);
             init_window_powers();
-            m_pattern.configure(m_number_of_bins, m_sync_words);
+            configure_patterns();
 
             init_fft();
             set_output_multiple(m_number_of_bins);
@@ -1131,11 +1228,13 @@ namespace gr
 
             downsample(in);
 
+            if (m_use_carriers && (m_state == SYNC || m_pattern.is_active()))
+                store_unfiltered(unfiltered);
             if (m_pattern.is_active() && is_pattern_end(in))
             {
                 m_pattern.stop();
                 m_pattern_found = true;
-                if (m_state != SYNC || symbol_cnt != QUARTER_DOWN)
+                if (m_state != SYNC || symbol_cnt != QUARTER_DOWN || m_pattern_state.carrier_found)
                     resume_at_pattern_end();
             }
 
@@ -1159,6 +1258,8 @@ namespace gr
                 if (peak != -1)
                 {
                     take_windows();
+                    if (m_use_carriers)
+                        store_unfiltered(unfiltered, searched);
                     additional_upchirps = 0;
                     m_state = SYNC;
                     symbol_cnt = 0;
