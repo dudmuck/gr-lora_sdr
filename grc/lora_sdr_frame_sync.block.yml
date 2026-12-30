@@ -41,6 +41,11 @@ parameters:
     dtype: bool
     default: 'False'
     hide: part
+-   id: carrier_search
+    label: Carrier search
+    dtype: bool
+    default: 'True'
+    hide: part
 -   id: show_log_port
     dtype: enum
     options: ['True', 'False']
@@ -69,12 +74,12 @@ outputs:
 
 templates:
     imports: import gnuradio.lora_sdr as lora_sdr
-    make: lora_sdr.frame_sync(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq})
+    make: lora_sdr.frame_sync(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search})
 
 cpp_templates:
     includes: ['#include "frame_sync.h"']
     declarations: 'lora_sdr::frame_sync::sptr ${id};'
-    make: 'this->${id} = lora_sdr::frame_sync::make(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq});'
+    make: 'this->${id} = lora_sdr::frame_sync::make(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search});'
     translations:
         'False': 'false'
         'True': 'true'
@@ -93,6 +98,7 @@ documentation: |-
             preamb_len: Number of upchirps in the preamble. Should be in [6-65535] (default value 8);
             legacy_sf56: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx (implicit header only)
             invert_iq: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
+            carrier_search: only with the unfiltered input: when the normal search for the end of a preamble comes near to its limit, look for it in that input, too, with filters around carriers beside the middle of the channel. This finds more weak frames there, but needs more computing time.
             os_factor: oversampling factor of the input stream compared to the signal bandwidth. Oversampling is used to compensate STO and SFO.
         Input:
             in: stream of complex valued sampled

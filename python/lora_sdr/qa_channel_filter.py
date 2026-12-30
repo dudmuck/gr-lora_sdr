@@ -171,6 +171,55 @@ class qa_channel_filter(FrameSyncTestCase):
         with self.assertRaises(ValueError):
             lora_sdr.channel_filter([0.25] * 4)
 
+    def test_011_preambles_beside_the_channel(self):
+        """The fixed filter takes a part of the preamble. The end of a weak one is found with a filter around its carrier."""
+        payload, n_frames = b"LoRa! " * 3, 200
+        for sf, snr, invert_iq in (6, -13, False), (7, -16, True), (9, -21.5, False):
+            n, rng = OS << sf, np.random.default_rng(1)
+            frame = self._frame(payload.decode(), sf)
+            frames = [np.zeros(20 * n)]
+            for _ in range(n_frames):
+                carrier = rng.choice((-1, 1)) * rng.uniform(0.2, 0.25)
+                frames += [transmit(frame, rng.integers(STEPS), carrier, invert_iq), np.zeros(10 * n + rng.integers(n))]
+            n_right = []
+            for carrier_search in True, False:
+                data, _, _ = self._receive(frames, sf, snr=snr, center_freq=CENTER_FREQ, soft_decoding=True, invert_iq=invert_iq,
+                                           channel_filter=True, carrier_search=carrier_search)
+                n_right.append(data.count(payload))
+            with self.subTest(sf=sf, invert_iq=invert_iq):
+                self.assertGreaterEqual(n_right[0], n_right[1] + 12)
+
+    def test_012_long_preambles_beside_the_channel(self):
+        """The samples of the end are stored, also long after the first detection and however many samples come at once."""
+        sf, payload = 6, b"LoRa! " * 3
+        n, rng = OS << sf, np.random.default_rng(1)
+        frame = self._frame(payload.decode(), sf)
+        frame = np.concatenate((np.tile(frame[:n * STEPS], 30), frame))
+        frames = [np.zeros(20 * n)]
+        for _ in range(150):
+            frames += [transmit(frame, rng.integers(STEPS), rng.choice((-1, 1)) * 0.22), np.zeros(10 * n + rng.integers(n))]
+        n_right, symbols = [], []
+        for carrier_search, input_buffer in (False, None), (True, 512), (True, 3000), (True, None):
+            data, _, _ = self._receive(frames, sf, snr=-13, input_buffer=input_buffer, center_freq=CENTER_FREQ,
+                                       soft_decoding=True, channel_filter=True, carrier_search=carrier_search)
+            n_right.append(data.count(payload))
+            symbols.append(self.symbols)
+        self.assertGreaterEqual(n_right[1], n_right[0] + 12)
+        for other in symbols[2:]:
+            np.testing.assert_allclose(other, symbols[1], atol=1e-3)
+
+    def test_013_carrier_search_without_a_second_input(self):
+        """The switch has no effect then."""
+        sf, payload = 7, b"LoRa!"
+        frame = self._frame(payload.decode(), sf)[::STEPS]
+        symbols = []
+        for carrier_search in True, False:
+            data, _, _ = self._receive(20 * [np.zeros(5 * OS << sf), frame] + [np.zeros(10 * OS << sf)], sf, snr=-8,
+                                       center_freq=CENTER_FREQ, soft_decoding=True, carrier_search=carrier_search)
+            self.assertGreaterEqual(data.count(payload), 17)
+            symbols.append(self.symbols)
+        np.testing.assert_array_equal(*symbols)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_channel_filter)

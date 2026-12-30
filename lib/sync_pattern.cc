@@ -8,8 +8,11 @@
 namespace gr {
     namespace lora_sdr {
 
-        void sync_pattern::configure(int n_bins, const std::vector<uint16_t> &net_ids) {
+        void sync_pattern::configure(int n_bins, const std::vector<uint16_t> &net_ids, int max_down_bin, int length) {
             m_n_bins = n_bins;
+            m_length = length;
+            m_first_down_bin = -max_down_bin;
+            m_n_down_bins = max_down_bin > 0 ? 2 * max_down_bin + 1 : n_bins;
             m_net_ids = net_ids;
             stop();
 
@@ -36,6 +39,7 @@ namespace gr {
         }
 
         bool sync_pattern::add(const std::vector<float> &up, const std::vector<float> &down) {
+            m_strength = 0;
             if (n_windows() == MAX_WINDOWS) {
                 m_windows.pop_front();
                 m_noise.pop_front();
@@ -106,11 +110,12 @@ namespace gr {
             const window &down_1 = m_windows[first + 2], &down_2 = m_windows[first + 3];
             float id_sum = 0, down_sum = 0;
             const int offset = best_step(0, id_1.up, id_2.up, m_net_ids[0] - 1, m_net_ids[1] - 1, 3, id_sum) - 1;
-            m_down_bin = best_step(2, down_1.down, down_2.down, 0, 0, m_n_bins, down_sum);
+            m_down_bin = m_first_down_bin + best_step(2, down_1.down, down_2.down, m_first_down_bin, m_first_down_bin, m_n_down_bins, down_sum);
+            m_strength = (id_sum + down_sum) / m_min_sum;
             if (id_sum + down_sum < m_min_sum)
                 return false;
 
-            const float down_amplitude = std::min(std::sqrt(down_1.down[m_down_bin] / noise[2]), std::sqrt(down_2.down[m_down_bin] / noise[3]));
+            const float down_amplitude = std::sqrt(std::min(power_at(down_1.down, m_down_bin) / noise[2], power_at(down_2.down, m_down_bin) / noise[3]));
             bool is_right = down_amplitude >= min_amplitude;
             for (int i = 0; i < 2; i++) {
                 const float expected = power_at(m_windows[first + i].up, m_net_ids[i] + offset);
