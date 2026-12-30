@@ -88,8 +88,31 @@ namespace gr
             {
                 if (m_sf)
                     header_content = pmt::dict_add(header_content, pmt::intern("sf"), pmt::from_long(m_sf));
+                header_content = add_reception_info(header_content, ldro_mode);
                 add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), header_content);
             }
+        }
+
+        pmt::pmt_t header_decoder_impl::add_reception_info(pmt::pmt_t frame_info, uint8_t ldro_mode) const
+        {
+            const auto get = [this](const char *key) { return pmt::dict_ref(m_start_info, pmt::string_to_symbol(key), pmt::PMT_NIL); };
+            for (const char *key : {"bw", "center_freq", "snr", "power"})
+                if (pmt::is_number(get(key)))
+                    frame_info = pmt::dict_add(frame_info, pmt::intern(key), get(key));
+            if (!m_sf || !pmt::is_number(get("first_symbol")))
+                return frame_info;
+
+            const bool ldro = ldro_mode == AUTO ? auto_ldro(m_sf, pmt::to_long(get("bw"))) : ldro_mode;
+            const double length = pmt::to_double(get("symbol_length")) *
+                                  total_symbols(m_sf, m_cr, m_payload_len, m_has_crc, m_impl_header, ldro,
+                                                pmt::to_bool(pmt::dict_ref(m_start_info, pmt::string_to_symbol("legacy_sf56"), pmt::PMT_F)));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("end_sample"), pmt::from_double(pmt::to_double(get("first_symbol")) + length));
+            const pmt::pmt_t start = get("first_symbol_time");
+            if (pmt::is_tuple(start))
+                frame_info = pmt::dict_add(frame_info, pmt::intern("end_time"),
+                                           time_after(pmt::to_uint64(pmt::tuple_ref(start, 0)), pmt::to_double(pmt::tuple_ref(start, 1)),
+                                                      length / pmt::to_double(get("samp_rate"))));
+            return frame_info;
         }
 
         int header_decoder_impl::payload_work(const uint8_t *in, uint8_t *out, int n)
@@ -146,6 +169,7 @@ namespace gr
                     {
                         pay_cnt = 0;
                         m_li_head_bytes = 0;
+                        m_start_info = tags[0].value;
                         m_sf = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("sf"), pmt::from_long(0)));
                         m_first_codewords = m_sf ? first_block_codewords(tags[0].value) : 0;
                     }

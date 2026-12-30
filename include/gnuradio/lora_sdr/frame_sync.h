@@ -39,6 +39,17 @@ namespace gr {
      * the carrier is not in the middle of the channel, where the channel filter cuts off a part of the signal. It needs at
      * least 2 samples per chip.
      *
+     * The frame_info tag at the start of a frame also tells when and how it was received. The block header_decoder uses these
+     * entries for the ones it gives out:
+     * - bw, center_freq: the parameters of this block, in Hz
+     * - snr: signal-to-noise ratio of the preamble in dB, in the bandwidth of the signal. Other signals count as noise.
+     * - power: power of the preamble in dB, 0 for an amplitude of 1
+     * - first_symbol: position in the input of the start of the first symbol after the SFD and the fine-synchronisation
+     *   symbols, in samples with a fraction
+     * - first_symbol_time: the same as (seconds, fraction of a second) in the time of the last rx_time tag before the frame,
+     *   as SDR sources give it. Without such a tag, there is no such entry.
+     * - symbol_length: length of a symbol in samples, with the clock offset between transmitter and receiver
+     * - samp_rate: samples per second
      */
     class LORA_SDR_API frame_sync : virtual public gr::block
     {
@@ -63,8 +74,11 @@ namespace gr {
        * \param carrier_search only with the second input: when the normal search for the end of a preamble comes near to its
        *        limit, look for it in the second input, too, with filters around carriers beside the middle of the channel.
        *        This finds more weak frames there, but needs more computing time.
+       * \param input_delay delay of a filter in front of this block, in samples. first_symbol is then the position in front of
+       *        the filter. It has no influence on first_symbol_time, as the filter has to delay the rx_time tags as well, which
+       *        the block channel_filter does.
        */
-      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false, bool invert_iq = false, bool carrier_search = true);
+      static sptr make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56 = false, bool invert_iq = false, bool carrier_search = true, double input_delay = 0);
     };
 
   } // namespace lora_sdr

@@ -19,15 +19,15 @@ namespace gr
     {
 
         frame_sync::sptr
-        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search)
+        frame_sync::make(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search, double input_delay)
         {
-            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56, invert_iq, carrier_search));
+            return gnuradio::get_initial_sptr(new frame_sync_impl(center_freq, bandwidth, sf, impl_head, sync_word, os_factor, preamble_len, legacy_sf56, invert_iq, carrier_search, input_delay));
         }
 
         /*
          * The private constructor
          */
-        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search)
+        frame_sync_impl::frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamble_len, bool legacy_sf56, bool invert_iq, bool carrier_search, double input_delay)
             : gr::block("frame_sync",
                         gr::io_signature::make(1, 2, sizeof(gr_complex)),
                         gr::io_signature::make2(1, 2, sizeof(gr_complex), sizeof(float)))
@@ -38,6 +38,7 @@ namespace gr
             m_carrier_search = carrier_search;
             m_center_freq = center_freq;
             m_bw = bandwidth;
+            m_input_delay = input_delay;
             m_sf = sf;
 
             m_sync_word_param = sync_word;
@@ -350,6 +351,11 @@ namespace gr
                 if (power[mod(k, fft_size)] > power[mod(k0, fft_size)])
                     k0 = k;
             const int peak = mod(k0, fft_size);
+            // position of the peak: what is left of the CFO and the STO together, see estimate_STO_frac()
+            const double Y_1 = power[mod(peak - 1, fft_size)], Y0 = power[peak], Y1 = power[mod(peak + 1, fft_size)];
+            const double u = 64 * m_number_of_bins / 406.5506497, v = u * 2.4674;
+            const double ka = (Y1 - Y_1) / (u * (Y1 + Y_1) + v * Y0) * m_number_of_bins / M_PI;
+            m_upchirp_offset = (k0 + ka) / 2;
 
             // The carrier turns the phase from one symbol to the next, and faster and faster when it drifts (in bins per
             // symbol). Returns how well the phases fit to a drift, 1 for the same phase and amplitude in all upchirps, and the
@@ -393,13 +399,9 @@ namespace gr
             double cfo_diff = turn - m_cfo_frac; // the correction of upchirps begins again in each symbol, so it doesn't change the turn
             cfo_diff -= std::round(cfo_diff);
 
-            // position of the peak: what is left of the CFO and the STO together, see estimate_STO_frac()
-            const double Y_1 = power[mod(peak - 1, fft_size)], Y0 = power[peak], Y1 = power[mod(peak + 1, fft_size)];
-            const double u = 64 * m_number_of_bins / 406.5506497, v = u * 2.4674;
-            const double ka = (Y1 - Y_1) / (u * (Y1 + Y_1) + v * Y0) * m_number_of_bins / M_PI;
             const float used_sto_frac = (float)my_roundf(m_sto_frac * m_os_factor) / m_os_factor; // upchirps are aligned to a sample
 
-            m_sto_frac = used_sto_frac + (k0 + ka) / 2 - cfo_diff;
+            m_sto_frac = used_sto_frac + m_upchirp_offset - cfo_diff;
             m_cfo_frac += cfo_diff + drift * (n_upchirps / 2.0 + 2); // at the end of the network identifiers
             for (uint32_t n = 0; n < m_number_of_bins; n++)
                 CFO_frac_correc[n] = gr_expj(-2 * M_PI * m_cfo_frac / m_number_of_bins * n);
@@ -1005,6 +1007,7 @@ namespace gr
             const uint32_t net_id_start = raw_up_index(additional_upchirps) - m_samples_per_symbol / 4;
             std::copy_n(stored.begin(), std::min(stored.size(), preamble_raw_up.size()), preamble_raw_up.begin());
             std::copy_n(stored.begin() + net_id_start, net_id_samp.size(), net_id_samp.begin());
+            std::copy_n(stored.end() - 2 * m_samples_per_symbol, m_samples_per_symbol, additional_symbol_samp.begin()); // the second downchirp
             if (m_pattern_state.carrier_found)
             { // the same samples again, without the loss in the filter of the first input
                 down_val = m_pattern_state.carrier_down_val;
@@ -1070,6 +1073,90 @@ namespace gr
             return 10 * log10(sig_en / (tot_en - sig_en));
         }
 
+        void frame_sync_impl::estimate_level(const gr_complex *upchirps, int n_upchirps, float &power, float &snr) const
+        {
+            // A dechirped symbol is a tone at m_upchirp_offset, so its mean without that tone is the amplitude of the signal. The
+            // channel filter changes the amplitude at both ends of the chirp, so use only the middle part.
+            const int first = m_number_of_bins / 8, n_used = m_number_of_bins - 2 * first;
+            const double n = n_used;
+            std::vector<gr_complex> reference(n_used);
+            for (int i = 0; i < n_used; i++)
+                reference[i] = m_downchirp[first + i] * gr_expj(-2 * M_PI * m_upchirp_offset / m_number_of_bins * i);
+
+            double signal = 0, total = 0;
+            for (int i = 0; i < n_upchirps; i++)
+            {
+                const gr_complex *samples = &upchirps[i * m_number_of_bins + first];
+                gr_complex sum(0, 0), energy(0, 0);
+                volk_32fc_x2_dot_prod_32fc(&sum, samples, &reference[0], n_used);
+                volk_32fc_x2_conjugate_dot_prod_32fc(&energy, samples, samples, n_used);
+                signal += std::norm(sum) / (n * n);
+                total += energy.real() / n;
+            }
+            signal /= n_upchirps;
+            total /= n_upchirps;
+            // The mean also contains 1/n of the noise. The lower limits are for a signal without noise, or the other way round.
+            const double noise = std::max((total - signal) * n / (n - 1), 1e-6 * total);
+            signal = std::max(signal - noise / n, 1e-6 * total);
+            const double tiny = std::numeric_limits<float>::min();
+            power = 10 * std::log10(std::max(signal, tiny));
+            snr = 10 * std::log10(std::max(signal, tiny) / std::max(noise, tiny));
+        }
+
+        int frame_sync_impl::whole_chip_error(double downchirp, double symbol_length) const
+        {
+            // The window below lies in the downchirps, which are 2.25 symbols long, as long as the carrier offset is in the range
+            // of the synchronization.
+            if (std::abs(downchirp) > m_samples_per_symbol / 4 + m_os_factor)
+                return 0;
+
+            const double n = m_number_of_bins, carrier = (m_cfo_int + m_cfo_frac) / n;
+            std::vector<gr_complex> sums(3, 0);
+            for (uint32_t i = 0; i < m_number_of_bins; i++)
+            {
+                const int sample = m_os_factor * i + m_os_factor / 2;
+                const double chip = double_mod((sample - downchirp) * n / symbol_length, m_number_of_bins);
+                const gr_complex dechirped = additional_symbol_samp[sample] * gr_expj(2 * M_PI * (chip * chip / (2 * n) - chip / 2 - carrier * sample / m_os_factor));
+                for (int k = -1; k <= 1; k++)
+                    sums[1 + k] += dechirped * gr_expj(-2 * M_PI * 2 * k / n * i);
+            }
+            return std::max_element(sums.begin(), sums.end(), [](gr_complex a, gr_complex b) { return std::norm(a) < std::norm(b); }) - sums.begin() - 1;
+        }
+
+        void frame_sync_impl::read_time_tags(int n_samples)
+        {
+            if (n_samples <= 0)
+                return;
+            std::vector<tag_t> tags;
+            get_tags_in_window(tags, 0, 0, n_samples, pmt::string_to_symbol("rx_time"));
+            for (const tag_t &tag : tags)
+            {
+                if (!pmt::is_tuple(tag.value) || pmt::length(tag.value) != 2)
+                    continue;
+                m_has_time = true;
+                m_time_offset = tag.offset;
+                m_time_seconds = pmt::to_uint64(pmt::tuple_ref(tag.value, 0));
+                m_time_fraction = pmt::to_double(pmt::tuple_ref(tag.value, 1));
+            }
+        }
+
+        pmt::pmt_t frame_sync_impl::add_reception_info(pmt::pmt_t frame_info, double first_symbol, float power, float snr) const
+        {
+            const double samp_rate = (double)m_bw * m_os_factor;
+            frame_info = pmt::dict_add(frame_info, pmt::intern("bw"), pmt::from_long(m_bw));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("center_freq"), pmt::from_long(m_center_freq));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("snr"), pmt::from_double(snr));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("power"), pmt::from_double(power));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("first_symbol"), pmt::from_double(first_symbol - m_input_delay));
+            // the clock of the transmitter makes the symbols shorter or longer, as in SFO_COMPENSATION
+            frame_info = pmt::dict_add(frame_info, pmt::intern("symbol_length"), pmt::from_double((m_number_of_bins - (double)sfo_hat) * m_os_factor));
+            frame_info = pmt::dict_add(frame_info, pmt::intern("samp_rate"), pmt::from_double(samp_rate));
+            if (m_has_time)
+                frame_info = pmt::dict_add(frame_info, pmt::intern("first_symbol_time"),
+                                           time_after(m_time_seconds, m_time_fraction, (first_symbol - m_time_offset) / samp_rate));
+            return frame_info;
+        }
+
         void frame_sync_impl::noise_est_handler(pmt::pmt_t noise_est)
         {
             m_noise_est = pmt::to_double(noise_est);
@@ -1108,10 +1195,7 @@ namespace gr
             {
                 m_ldro = use_ldro(ldro_mode);
 
-                if (cr_is_li(m_cr))
-                    m_symb_numb = 8 + li_layout(li_codeword_count(m_sf, m_impl_head, m_pay_len, m_has_crc), m_cr, m_sf, m_ldro, m_impl_head).n_symb;
-                else
-                    m_symb_numb = frame_symbols(2 * m_pay_len + !m_impl_head * 5 + m_has_crc * 4, m_cr, m_sf, m_ldro, m_legacy_sf56);
+                m_symb_numb = total_symbols(m_sf, m_cr, m_pay_len, m_has_crc, m_impl_head, m_ldro, m_legacy_sf56);
                 m_received_head = true;
                 frame_info = pmt::dict_add(frame_info, pmt::intern("is_header"), pmt::from_bool(false));
                 frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
@@ -1267,6 +1351,7 @@ namespace gr
                 }
                 if (items_to_new_sf < (int)m_samples_per_symbol)
                 { // too short for a symbol
+                    read_time_tags(items_to_new_sf);
                     consume_each(items_to_new_sf);
                     return 0;
                 }
@@ -1499,12 +1584,9 @@ namespace gr
                     // the estimates above are from the first upchirps, now use all of them; the last symbol is network identifier 1
                     refine_frac_offsets(&corr_preamb[0], m_n_up_req + additional_upchirps - 1);
 
-                    float snr_est = 0;
-                    for (int i = 0; i < up_symb_to_use; i++)
-                    {
-                        snr_est += determine_snr(&corr_preamb[i * m_number_of_bins]);
-                    }
-                    snr_est /= up_symb_to_use;
+                    float power_est, snr_est;
+                    // with a negative offset, corr_preamb begins one symbol later
+                    estimate_level(&corr_preamb[0], m_n_up_req + additional_upchirps - (m_cfo_int < 0 ? 2 : 1), power_est, snr_est);
 
                     // update sto_frac to its value at the beginning of the net id
                     m_sto_frac += sfo_hat * m_preamb_len;
@@ -1715,15 +1797,13 @@ namespace gr
                         {
                             // Without explicit header, the whole frame is one block; the downstream blocks read these keys.
                             m_ldro = use_ldro(m_li_ldro_mode);
-                            m_symb_numb = li_layout(li_codeword_count(m_sf, true, m_li_pay_len, m_li_has_crc), m_li_cr, m_sf, m_ldro, true).n_symb;
+                            m_symb_numb = total_symbols(m_sf, m_li_cr, m_li_pay_len, m_li_has_crc, true, m_ldro, m_legacy_sf56);
                             frame_info = pmt::dict_add(frame_info, pmt::intern("cr"), pmt::from_long(m_li_cr));
                             frame_info = pmt::dict_add(frame_info, pmt::intern("pay_len"), pmt::from_long(m_li_pay_len));
                             frame_info = pmt::dict_add(frame_info, pmt::intern("crc"), pmt::from_long(m_li_has_crc));
                             frame_info = pmt::dict_add(frame_info, pmt::intern("symb_numb"), pmt::from_long(m_symb_numb));
                             frame_info = pmt::dict_add(frame_info, pmt::intern("ldro"), pmt::from_bool(m_ldro));
                         }
-
-                        add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
 
                         m_received_head = m_li_frame;  // these frames don't wait for the header decoder
                         items_to_consume += m_samples_per_symbol / 4 + m_os_factor * m_cfo_int;
@@ -1772,6 +1852,15 @@ namespace gr
                             m_sto_frac -= whole_chips;
                         }
                         m_sto_frac = std::min(m_sto_frac, 0.5f); // GNU Radio can't move the read position back
+
+                        // Where the next calls read the first symbol, see downsample() and filter_symbol()
+                        const double symbol_length = (m_number_of_bins - (double)sfo_hat) * m_os_factor;
+                        double sfd_end = std::max(items_to_consume, 0) + (int)(m_os_factor / 2) - my_roundf(m_sto_frac * m_os_factor) -
+                                         (double)sfo_cum * m_os_factor - (one_symbol_off ? symbol_length : 0);
+                        sfd_end += (double)m_os_factor * whole_chip_error(sfd_end + m_samples_per_symbol - 1.25 * symbol_length, symbol_length);
+                        const double first_symbol = nitems_read(0) + sfd_end + fine_sync_symbols(m_sf, m_legacy_sf56) * symbol_length;
+                        frame_info = add_reception_info(frame_info, first_symbol, power_est, snr_est);
+                        add_item_tag(0, nitems_written(0), pmt::string_to_symbol("frame_info"), frame_info);
                     }
                 }
                 }
@@ -1842,7 +1931,9 @@ namespace gr
             }
             }
             // When the spreading factor changes before the end of a frame, its last symbols are read from the same samples again.
-            consume_each(std::min(items_to_consume, items_to_new_sf));
+            items_to_consume = std::min(items_to_consume, items_to_new_sf);
+            read_time_tags(items_to_consume);
+            consume_each(items_to_consume);
             produce(0, items_to_output);
             return WORK_CALLED_PRODUCE;
         }

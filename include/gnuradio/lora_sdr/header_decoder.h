@@ -32,6 +32,10 @@ namespace gr {
      * \brief <+description of block+>
      * \ingroup lora_sdr
      *
+     * The frame_info tag of the output also contains bw, center_freq, snr and power from frame_sync, and the end of the last
+     * symbol: end_sample is its position in the input of frame_sync, in samples with a fraction. end_time is the same as
+     * (seconds, fraction of a second), if there was an rx_time tag in front of the frame.
+     *
      */
     class LORA_SDR_API header_decoder : virtual public gr::block
     {

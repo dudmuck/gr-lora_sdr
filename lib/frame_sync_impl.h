@@ -86,6 +86,12 @@ namespace gr
       uint32_t m_samples_per_symbol; ///< Number of samples received per lora symbols
       uint32_t m_symb_numb;          ///<number of payload lora symbols
       bool m_received_head;          ///< indicate that the header has be decoded and received by this block
+      double m_input_delay;          ///< delay of a filter in front of this block, in samples
+      bool m_has_time = false;       ///< whether there was an rx_time tag, with the next three values
+      uint64_t m_time_offset = 0;    ///< sample of the last one
+      uint64_t m_time_seconds = 0;   ///< time of this sample, whole seconds
+      double m_time_fraction = 0;    ///< the rest of it
+      double m_upchirp_offset = 0;   ///< what refine_frac_offsets() found to be left of CFO and STO together in its upchirps, in bins
       double m_noise_est;            ///< estimate of the noise
 
       std::vector<gr_complex> in_down;     ///< downsampled input
@@ -549,8 +555,48 @@ namespace gr
 
       float determine_snr(const gr_complex *samples);
 
+      /**
+          *  \brief  Power of the preamble and SNR in the bandwidth of the signal. Call it after refine_frac_offsets().
+          *
+          *  \param  upchirps
+          *          The upchirps with one sample per chip, without integer offsets
+          *  \param  n_upchirps
+          *          Their number
+          *  \param  power
+          *          The mean power of the signal alone, in dB. 0 for an amplitude of 1
+          *  \param  snr
+          *          The SNR in dB. Other signals count as noise.
+          */
+      void estimate_level(const gr_complex *upchirps, int n_upchirps, float &power, float &snr) const;
+
+      /**
+          *  \brief  Chips from the time of a frame that the synchronization has found to the real one: -1, 0 or 1
+          *
+          *  The integer carrier offset can be wrong by one bin, and the time by one chip in turn. The upchirps and the symbols
+          *  stay in the same bin then, but the downchirps are two bins off.
+          *
+          *  \param  downchirp
+          *          Position of the second downchirp in additional_symbol_samp, in samples
+          *  \param  symbol_length
+          *          Length of a symbol in samples
+          */
+      int whole_chip_error(double downchirp, double symbol_length) const;
+
+      /**
+          *  \brief  Keep the last rx_time tag of the next samples of the input
+          */
+      void read_time_tags(int n_samples);
+
+      /**
+          *  \brief  Add when and how a frame was received to its frame_info, see frame_sync.h
+          *
+          *  \param  first_symbol
+          *          Position of the first symbol after the SFD and the fine-synchronisation symbols in the input, in samples
+          */
+      pmt::pmt_t add_reception_info(pmt::pmt_t frame_info, double first_symbol, float power, float snr) const;
+
     public:
-      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56, bool invert_iq, bool carrier_search);
+      frame_sync_impl(uint32_t center_freq, uint32_t bandwidth, uint8_t sf, bool impl_head, std::vector<uint16_t> sync_word, uint8_t os_factor, uint16_t preamb_len, bool legacy_sf56, bool invert_iq, bool carrier_search, double input_delay);
       ~frame_sync_impl();
 
       // Where all the action really happens

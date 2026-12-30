@@ -139,6 +139,23 @@ namespace gr {
             //     downchirp[n] = gr_complex(0.9f, 0.0f)*gr_expj(-2.0 * M_PI * (n*n/(2*N)-0.5*n));
             // }
         }
+        /**
+         *  \brief  Time after another one, both as (seconds, fraction of a second) like in the tag rx_time
+         *
+         *  \param  seconds
+         *          Whole seconds of the first time
+         *  \param  fraction
+         *          Rest of the first time
+         *  \param  duration
+         *          Seconds from there to the result
+         */
+        inline pmt::pmt_t time_after(uint64_t seconds, double fraction, double duration)
+        {
+            fraction += duration;
+            const double whole = std::floor(fraction);
+            return pmt::make_tuple(pmt::from_uint64(seconds + (int64_t)whole), pmt::from_double(fraction - whole));
+        }
+
          // find most frequency number in vector
         inline int most_frequent(int arr[], int n)
         {
@@ -338,6 +355,15 @@ namespace gr {
             uint8_t m_first_bits = 0;
             uint8_t m_bits = 0;
         };
+
+        /// Number of symbols of a frame after the SFD and the fine-synchronisation symbols.
+        inline uint32_t total_symbols(uint8_t sf, uint8_t cr, uint32_t pay_len, bool has_crc, bool impl_head, bool ldro, bool legacy_sf56)
+        {
+            if (!cr_is_li(cr))
+                return frame_symbols(2 * pay_len + (impl_head ? 0 : 5) + (has_crc ? 4 : 0), cr, sf, ldro, legacy_sf56);
+            // Without explicit header, the whole frame is one block
+            return (impl_head ? 0 : 8) + li_layout(li_codeword_count(sf, impl_head, pay_len, has_crc), cr, sf, ldro, impl_head).n_symb;
+        }
 
         /// Layout of the long interleaving block that a frame_info tag starts, see is_li_block().
         inline li_layout li_block_layout(const pmt::pmt_t &frame_info, uint8_t sf)

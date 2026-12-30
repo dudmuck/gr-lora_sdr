@@ -11,15 +11,15 @@
 namespace gr {
     namespace lora_sdr {
 
-        channel_filter::sptr channel_filter::make(const std::vector<float> &taps) {
-            return gnuradio::get_initial_sptr(new channel_filter_impl(taps));
+        channel_filter::sptr channel_filter::make(const std::vector<float> &taps, bool pass_tags) {
+            return gnuradio::get_initial_sptr(new channel_filter_impl(taps, pass_tags));
         }
 
-        channel_filter_impl::channel_filter_impl(const std::vector<float> &taps)
+        channel_filter_impl::channel_filter_impl(const std::vector<float> &taps, bool pass_tags)
             : gr::sync_block("channel_filter",
                              gr::io_signature::make(1, 1, sizeof(gr_complex)),
                              gr::io_signature::make(1, 2, sizeof(gr_complex))),
-              m_filter(1, taps), m_delay(taps.size() / 2) {
+              m_filter(1, taps), m_delay(taps.size() / 2), m_pass_tags(pass_tags) {
             if (taps.size() % 2 == 0) // the delay would be between two samples
                 throw std::invalid_argument("channel_filter: the number of taps has to be odd");
             set_output_multiple(m_filter.set_taps(taps));
@@ -37,7 +37,10 @@ namespace gr {
 
             if (tag_propagation_policy() == TPP_CUSTOM) {
                 std::vector<tag_t> tags;
-                get_tags_in_window(tags, 0, 0, noutput_items);
+                if (m_pass_tags)
+                    get_tags_in_window(tags, 0, 0, noutput_items);
+                else
+                    get_tags_in_window(tags, 0, 0, noutput_items, pmt::string_to_symbol("rx_time"));
                 for (tag_t &tag : tags) {
                     tag.offset += m_delay;
                     add_item_tag(0, tag);

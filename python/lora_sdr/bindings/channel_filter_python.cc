@@ -16,7 +16,7 @@
 /* BINDTOOL_GEN_AUTOMATIC(0) */
 /* BINDTOOL_USE_PYGCCXML(0) */
 /* BINDTOOL_HEADER_FILE(channel_filter.h) */
-/* BINDTOOL_HEADER_FILE_HASH(a7f35b045d8843a327ffd9ee745fea2a) */
+/* BINDTOOL_HEADER_FILE_HASH(88d8a108fd4014917fab3088fa244b2a) */
 /***********************************************************************************/
 
 #include <pybind11/complex.h>
@@ -36,7 +36,7 @@ void bind_channel_filter(py::module &m) {
   py::class_<channel_filter, gr::sync_block, gr::block, gr::basic_block,
              std::shared_ptr<channel_filter>>(m, "channel_filter", D(channel_filter))
 
-      .def(py::init(&channel_filter::make), py::arg("taps"),
+      .def(py::init(&channel_filter::make), py::arg("taps"), py::arg("pass_tags") = true,
            D(channel_filter, make))
 
       ;

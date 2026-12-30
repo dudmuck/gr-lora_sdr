@@ -20,11 +20,11 @@ STEPS = 8   # time offsets per receiver sample
 
 class FrameSyncTestCase(LoraTestCase):
 
-    def _frame(self, payload, sf, impl_head=False, **kwargs):
+    def _frame(self, payload, sf, impl_head=False, cr=1, has_crc=True, ldro_mode=0, **kwargs):
         """One frame with OS * STEPS samples per chip."""
         samp_rate = OS * STEPS * BW
-        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=1, has_crc=True, impl_head=impl_head, samp_rate=samp_rate, sf=sf,
-                                       ldro_mode=0, frame_zero_padd=64, **kwargs)
+        tx = lora_sdr.lora_sdr_lora_tx(bw=BW, cr=cr, has_crc=has_crc, impl_head=impl_head, samp_rate=samp_rate, sf=sf,
+                                       ldro_mode=ldro_mode, frame_zero_padd=64, **kwargs)
         tx.lora_sdr_modulate_0.set_min_output_buffer(4 * (OS * STEPS << sf))
         burst, sink = _Burst([payload]), blocks.vector_sink_c()
         tb = gr.top_block()

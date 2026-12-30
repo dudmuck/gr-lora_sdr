@@ -140,7 +140,7 @@ documentation: |-
         - in: Stream of complex samples
     Outputs
         - (optional) out(msg): Message containing the received payload
-        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid and crc_corrected (true if the CRC only fits since a second decoding attempt)
+        - (optional) pdu(msg): PDU with the received payload and a dictionary with sf, cr, pay_len, crc and, if there is a CRC, crc_valid and crc_corrected (true if the CRC only fits since a second decoding attempt). It also has end_sample (end of the last symbol, position in the input in samples with a fraction), end_time (the same as seconds and fraction of a second, if the source sets rx_time tags), snr (dB, in the bandwidth of the signal), power (dB, 0 for an amplitude of 1), center_freq and bw
 
 
 file_format: 1

@@ -31,9 +31,16 @@ class lora_sdr_lora_rx(gr.hier_block2):
     carrier_search has an effect only with channel_filter or unfiltered_input: when the end of a preamble can't be
     recognized clearly behind the fixed filter, it is searched with filters around other carriers, too. This finds more weak
     frames beside the middle of the channel, but needs more computing time.
+
+    input_delay is the delay of a filter in front of this block in samples, for unfiltered_input. The position end_sample is
+    then the one in front of that filter. It has no influence on end_time, because the block channel_filter moves the rx_time
+    tags with the signal. channel_filter needs no such value.
+
+    The message port pdu gives the payload with a dictionary that tells the parameters of the frame, and when and how it was
+    received, see lora_sdr_lora_rx_multi_sf. The tags of the output contain the same.
     """
 
-    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False, unfiltered_input=False, carrier_search=True):
+    def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False, unfiltered_input=False, carrier_search=True, input_delay=0):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_rx",
                 gr.io_signature(1 + unfiltered_input, 1 + unfiltered_input, gr.sizeof_gr_complex*1),
@@ -62,10 +69,17 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.invert_iq = invert_iq
         self.channel_filter = channel_filter
         self.carrier_search = carrier_search
-        if legacy_sf56 and sf < 7 and (not impl_head or cr > 4):
-            raise ValueError("legacy_sf56 needs an implicit header and a coding rate of 0 to 4 at SF5 and SF6")
         if channel_filter and unfiltered_input:
             raise ValueError("unfiltered_input is for a signal that is filtered already, so channel_filter has to be off")
+        channel_filter = channel_filter and samp_rate > bw
+        if channel_filter:
+            # A wide transition loses less of the signal than a steep one when the carrier is off. What is left of a strong
+            # signal in the next channel can look like a preamble when it is above the noise. The Blackman window makes it
+            # weaker than the usual Hamming window, by 22 dB at a distance of 1.2 bw.
+            taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw, window.WIN_BLACKMAN)
+            input_delay += len(taps) // 2
+        if legacy_sf56 and sf < 7 and (not impl_head or cr > 4):
+            raise ValueError("legacy_sf56 needs an implicit header and a coding rate of 0 to 4 at SF5 and SF6")
 
 
         ##################################################
@@ -74,7 +88,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.lora_sdr_header_decoder_0 = lora_sdr.header_decoder(impl_head, cr, pay_len, has_crc,ldro_mode ,self.print_header)
         self.lora_sdr_hamming_dec_0 = lora_sdr.hamming_dec(soft_decoding)
         self.lora_sdr_gray_mapping_0 = lora_sdr.gray_mapping(soft_decoding)
-        self.lora_sdr_frame_sync_0 = lora_sdr.frame_sync(center_freq, bw, sf, impl_head, sync_word,int(samp_rate/bw),8, legacy_sf56, invert_iq, carrier_search)
+        self.lora_sdr_frame_sync_0 = lora_sdr.frame_sync(center_freq, bw, sf, impl_head, sync_word,int(samp_rate/bw),8, legacy_sf56, invert_iq, carrier_search, input_delay)
         self.lora_sdr_fft_demod_0 = lora_sdr.fft_demod( soft_decoding, True)
         self.lora_sdr_dewhitening_0 = lora_sdr.dewhitening()
         self.lora_sdr_deinterleaver_0 = lora_sdr.deinterleaver(soft_decoding)
@@ -95,11 +109,7 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.connect((self.lora_sdr_gray_mapping_0, 0), (self.lora_sdr_deinterleaver_0, 0))
         self.connect((self.lora_sdr_hamming_dec_0, 0), (self.lora_sdr_header_decoder_0, 0))
         self.connect((self.lora_sdr_header_decoder_0, 0), (self.lora_sdr_dewhitening_0, 0))
-        if channel_filter and samp_rate > bw:
-            # A wide transition loses less of the signal than a steep one when the carrier is off. What is left of a strong
-            # signal in the next channel can look like a preamble when it is above the noise. The Blackman window makes it
-            # weaker than the usual Hamming window, by 22 dB at a distance of 1.2 bw.
-            taps = firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw, window.WIN_BLACKMAN)
+        if channel_filter:
             self.channel_filter_0 = lora_sdr.channel_filter(taps)
             self.connect((self, 0), (self.channel_filter_0, 0))
             for port in 0, 1:

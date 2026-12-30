@@ -57,3 +57,4 @@ GR_ADD_TEST(qa_multi_sf ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gn
 GR_ADD_TEST(qa_channel_filter ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_channel_filter.py)
 GR_ADD_TEST(qa_crc_verif ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_crc_verif.py)
 GR_ADD_TEST(qa_short_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_short_frames.py)
+GR_ADD_TEST(qa_reception_info ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_reception_info.py)

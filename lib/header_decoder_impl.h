@@ -20,6 +20,7 @@ namespace gr {
         uint8_t m_cr;///< Coding rate
         uint8_t m_sf = 0; ///< Spreading factor of the frame
         uint8_t m_first_codewords = 0; ///< Codewords in the first block
+        pmt::pmt_t m_start_info = pmt::make_dict(); ///< frame_info at the start of the frame, from frame_sync
         uint32_t m_li_head_bytes = 0; ///< Payload bytes in the explicit header block of a long interleaving frame
         uint8_t m_ldro_mode; ///< use low datarate optimisation 
 
@@ -43,6 +44,10 @@ namespace gr {
          */
         void publish_frame_info(int cr, int pay_len, int crc, uint8_t ldro, int err);
         pmt::pmt_t frame_info_dict(int cr, int pay_len, int crc, uint8_t ldro, int err);
+        /**
+         *  \brief Add when and how the frame was received, as far as frame_sync told it, see header_decoder.h
+         */
+        pmt::pmt_t add_reception_info(pmt::pmt_t frame_info, uint8_t ldro_mode) const;
 
      public:
         bool start() override;

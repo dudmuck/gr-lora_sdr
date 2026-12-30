@@ -7,6 +7,11 @@ parameters:
     label: Taps
     dtype: real_vector
     default: firdes.low_pass(1, samp_rate, 0.5 * bw, 0.2 * bw)
+-   id: pass_tags
+    label: Pass on all tags
+    dtype: bool
+    default: 'True'
+    hide: part
 
 inputs:
 -   domain: stream
@@ -25,12 +30,13 @@ templates:
     imports: |-
         import gnuradio.lora_sdr as lora_sdr
         from gnuradio.filter import firdes
-    make: lora_sdr.channel_filter(${taps})
+    make: lora_sdr.channel_filter(${taps}, ${pass_tags})
 
 documentation: |-
     Filter in front of the block Frame sync, with both signals that block can use.
         Parameters:
             taps: symmetrical taps of the filter, an odd number of them
+            pass_tags: pass on all tags. Otherwise only rx_time, which tells the time of a sample
         Input:
             in: stream of complex samples
         Output:

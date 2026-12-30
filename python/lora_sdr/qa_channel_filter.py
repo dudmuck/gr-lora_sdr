@@ -127,10 +127,10 @@ class qa_channel_filter(FrameSyncTestCase):
         rx = lora_sdr.lora_sdr_lora_rx(bw=BW, samp_rate=BW, channel_filter=True)
         self.assertFalse(hasattr(rx, "channel_filter_0"))
 
-    def _filter(self, samples, taps, n_outputs, tags=(), policy=None):
+    def _filter(self, samples, taps, n_outputs, tags=(), policy=None, **kwargs):
         """The outputs of the block channel_filter, and their tags"""
         tb = gr.top_block()
-        block = lora_sdr.channel_filter(taps)
+        block = lora_sdr.channel_filter(taps, **kwargs)
         if policy is not None:
             block.set_tag_propagation_policy(policy)
         sinks = [blocks.vector_sink_c() for _ in range(n_outputs)]
@@ -167,6 +167,10 @@ class qa_channel_filter(FrameSyncTestCase):
         self.assertEqual(len(received[1]), 0)
         _, received = self._filter(np.zeros(30000), taps, 2, tags, gr.TPP_DONT)
         self.assertEqual([len(tags) for tags in received], [0, 0])
+        tags[2].key = pmt.intern("rx_time")
+        _, received = self._filter(np.zeros(30000), taps, 2, tags, pass_tags=False)
+        self.assertEqual([(tag.offset - len(taps) // 2, str(tag.key)) for tag in received[0]], [(8000, "rx_time")])
+        self.assertEqual(len(received[1]), 0)
 
     def test_010_even_number_of_taps(self):
         with self.assertRaises(ValueError):

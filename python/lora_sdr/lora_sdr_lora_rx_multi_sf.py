@@ -67,7 +67,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
 
     Contains a complete receiver for each spreading factor in sfs. They work independently, so frames with different
     spreading factors can overlap in time. All other parameters are those of lora_sdr_lora_rx, and apply to every
-    spreading factor. Tags in the input are ignored.
+    spreading factor. Tags in the input are ignored, except rx_time.
 
     channel_filter removes noise and other signals beside the channel. The receivers use only every (samp_rate / bw)-th
     sample, so without a filter, all of that ends up in the channel. To find a frame, all receivers share a fixed filter
@@ -85,6 +85,15 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             crc_valid and crc_corrected. The latter is true if the CRC only fits since a second decoding attempt has
             replaced a part of the payload (only with soft decoding). Such a payload is more likely to be wrong than
             others with a valid CRC, above all in its last two bytes.
+            It also tells when and how the frame was received:
+            end_sample: end of the last symbol, as a position in the input in samples with a fraction. The delay of the
+                channel filter is taken into account.
+            end_time: the same as (seconds, fraction of a second), in the time of the last rx_time tag in front of the frame.
+                SDR sources set such a tag at the start and after lost samples. Without one, there is no end_time.
+            snr: SNR of the preamble in dB, in the bandwidth of the signal. Other signals count as noise. Without a channel
+                filter, so does everything in the sampled band.
+            power: power of the preamble in dB, 0 for an amplitude of 1
+            center_freq, bw: the parameters of the receiver in Hz
     """
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000,
@@ -103,6 +112,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
         self.message_port_register_hier_out("pdu")
 
         # frame_sync needs a whole symbol at a time. With a buffer of our own, the block in front doesn't need a larger one.
+        # It also stops new_frame tags: they set the spreading factor of frame_sync, but here each receiver has to keep its own.
         channel_filter = channel_filter and samp_rate > bw
         if channel_filter:
             # The filter to find a frame. A wider one lets more noise in. A narrower one cuts off a part of the signal,
@@ -112,15 +122,16 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             # channel has to be very weak. The Blackman window does that, the usual Hamming window doesn't.
             # The second output is the unfiltered signal for the filter around the carrier in frame_sync.
             taps = firdes.low_pass(1, samp_rate, 0.54 * bw, 0.2 * bw, window.WIN_BLACKMAN)
-            self.input_buffer = lora_sdr.channel_filter(taps)
+            self.input_buffer = lora_sdr.channel_filter(taps, pass_tags=False)
+            input_delay = len(taps) // 2
         else:
-            self.input_buffer = blocks.copy(gr.sizeof_gr_complex)
+            self.input_buffer = blocks.tag_gate(gr.sizeof_gr_complex, False)
+            self.input_buffer.set_single_key("new_frame")
+            input_delay = 0
         # The port is needed: without it, the call has no effect on a block with any number of outputs.
         ports = range(1 + channel_filter)
         for port in ports:
             self.input_buffer.set_min_output_buffer(port, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
-        # A new_frame tag sets the spreading factor of frame_sync, but here each receiver has to keep its own.
-        self.input_buffer.set_tag_propagation_policy(gr.TPP_DONT)
         self.connect(self, self.input_buffer)
 
         self.collector = _frame_collector(2 * len(self.sfs))
@@ -136,7 +147,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
                                   pay_len=pay_len, samp_rate=samp_rate, sf=sf, sync_word=sync_word,
                                   soft_decoding=soft_decoding, ldro_mode=ldro_mode, print_rx=[False, False],
                                   legacy_sf56=legacy_sf56, invert_iq=invert_iq, unfiltered_input=channel_filter,
-                                  carrier_search=carrier_search)
+                                  carrier_search=carrier_search, input_delay=input_delay)
             self.receivers[sf] = rx
             for port in ports:
                 self.connect((self.input_buffer, port), (rx, port))

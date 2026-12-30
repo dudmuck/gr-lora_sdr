@@ -67,7 +67,7 @@ With an implicit header at SF12, the SX1262 we tested read the first payload sym
 - 812.5 and 1000 kHz: SF5 to SF12 with coding rates 1 to 7 and an explicit header, and one coding rate per spreading factor with an implicit header; payloads of 13 bytes, and of 253 bytes at SF5, SF7 and SF12
 - 203.125, 250, 406.25 and 500 kHz: SF5, SF7 and SF12 with coding rates 1 and 7 and an explicit header, payloads of 13 bytes
 
-\**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate and CRC result. All 8 spreading factors at 125 kHz and 500 kS/s take about 2 % of one core of a desktop CPU in noise and 12 % with traffic, when a file is processed as fast as possible. With samples that arrive in small portions, as from a radio, it is about 22 % and 37 %. Tested with recorded frames of an LR1110 and an LR2021, and soft-decision decoding:
+\**** This block contains a complete receiver for each spreading factor in its list, so it needs no detection of the spreading factor, and frames with different ones can overlap in time. Bandwidth, sync word and header mode are the same for all. Its message port `pdu` gives each payload with its spreading factor, coding rate, CRC result, SNR, power and the time when its last symbol ended (see [Time of a frame](#time-of-a-frame)). All 8 spreading factors at 125 kHz and 500 kS/s take about 2 % of one core of a desktop CPU in noise and 12 % with traffic, when a file is processed as fast as possible. With samples that arrive in small portions, as from a radio, it is about 22 % and 37 %. Tested with recorded frames of an LR1110 and an LR2021, and soft-decision decoding:
 - One frame at a time: all 624 received.
 - Live with an LR2021 and a LimeSDR, all spreading factors and coding rates: all 352 received, half of them at 125 kHz and half at 1 MHz (4 MS/s).
 - During a stronger frame with another spreading factor (simulated): 90 % are still received when the other one is about 6 dB (SF5) to 23 dB (SF12) stronger.
@@ -82,6 +82,26 @@ The receivers use only every n-th sample when the sampling rate is n times the b
 - Frames with other spreading factors on the same channel: no change.
 
 Measured sensitivity, overlaps, false packets and CPU load are in [docs/multi_sf_performance.html](docs/multi_sf_performance.html). GitHub shows only its source, so download it and open it in a browser.
+
+### Time of a frame
+
+The PDUs of the receivers and the tags of their output tell when a frame ended, so that an answer can be sent at the right time:
+- `end_sample`: end of the last symbol, as a position in the input of the receiver, in samples with a fraction. The delay of the channel filter is taken into account, but not the one of other filters in front of the receiver.
+- `end_time`: the same as whole seconds and fraction of a second, in the time of the radio. It is only there if the source sets the tag `rx_time`, as the UHD and Soapy sources do when the radio has a clock. After lost samples, they set it again, and the time is right again from the next frame on.
+- `snr`: signal-to-noise ratio of the preamble in dB, in the bandwidth of the signal
+- `power`: power of the preamble in dB, 0 for an amplitude of 1. For the power at the antenna, add the gain of the radio, which has to be constant.
+- `center_freq` and `bw`: parameters of the receiver in Hz
+
+The time is that of the samples and doesn't depend on how long the receiver takes. For example, a LoRaWAN device listens 1 s after the end of its frame:
+
+```python
+def handle_pdu(pdu):
+    info = pmt.to_python(pmt.car(pdu))
+    seconds, fraction = info["end_time"]
+    tx_time = pmt.make_tuple(pmt.from_uint64(seconds + 1), pmt.from_double(fraction))
+```
+
+With simulated frames and an SNR of 15 dB, at 125 kHz and 250 kS/s, the error is below 1 µs at SF5 to SF11 and below 1.5 µs at SF12. Near the sensitivity limit, it is up to 2 µs. With 168 recorded frames of an LR1110, the end fits the symbol boundaries in the signal within 1.3 µs. The transmitter itself switches off about 38 µs after the last symbol.
 
 ## Reference
 ### Original publication

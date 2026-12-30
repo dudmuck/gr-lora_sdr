@@ -46,6 +46,11 @@ parameters:
     dtype: bool
     default: 'True'
     hide: part
+-   id: input_delay
+    label: Input delay
+    dtype: real
+    default: 0
+    hide: part
 -   id: show_log_port
     dtype: enum
     options: ['True', 'False']
@@ -74,12 +79,12 @@ outputs:
 
 templates:
     imports: import gnuradio.lora_sdr as lora_sdr
-    make: lora_sdr.frame_sync(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search})
+    make: lora_sdr.frame_sync(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search}, ${input_delay})
 
 cpp_templates:
     includes: ['#include "frame_sync.h"']
     declarations: 'lora_sdr::frame_sync::sptr ${id};'
-    make: 'this->${id} = lora_sdr::frame_sync::make(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search});'
+    make: 'this->${id} = lora_sdr::frame_sync::make(${center_freq}, ${bandwidth}, ${sf}, ${impl_head}, ${sync_word}, ${os_factor},${preamb_len}, ${legacy_sf56}, ${invert_iq}, ${carrier_search}, ${input_delay});'
     translations:
         'False': 'false'
         'True': 'true'
@@ -99,6 +104,7 @@ documentation: |-
             legacy_sf56: at SF5 and SF6, use the frame format of the SX127x instead of the one of SX126x, SX128x, LR11xx and LR20xx (implicit header only)
             invert_iq: mirrored spectrum, i.e. a preamble of downchirps: for transceivers set to inverted IQ, except for the LR20xx at 203, 406 and 812 kHz, where it is for the one set to standard IQ
             carrier_search: only with the unfiltered input: when the normal search for the end of a preamble comes near to its limit, look for it in that input, too, with filters around carriers beside the middle of the channel. This finds more weak frames there, but needs more computing time.
+            input_delay: delay of a filter in front of this block, in samples. The position of a frame is then the one in front of the filter.
             os_factor: oversampling factor of the input stream compared to the signal bandwidth. Oversampling is used to compensate STO and SFO.
         Input:
             in: stream of complex valued sampled
@@ -106,6 +112,6 @@ documentation: |-
             frame_info: message produced by the block header decoder, containing the frame coding rate, the payload length, and the presence of a payload crc.
 
         Output:
-            out: stream of complex samples with tags indicating the beginning of the header and preamble part of each frame alongside all information necessary to the demodulation, such as: spreading factor, coding rate, payload length, CRC presence, CFO estimate, and usage of LDRO.
+            out: stream of complex samples with tags indicating the beginning of the header and preamble part of each frame alongside all information necessary to the demodulation, such as: spreading factor, coding rate, payload length, CRC presence, CFO estimate, and usage of LDRO. The tag at the start of a frame also tells when and how it was received.
             log: (Optional) Output the estimated value of SNR, CFO, STO, SFO, Off-by-one as a stream of float. Those values can be logged by a file_sink and read in an external application (MATLAB, Python, ...)
 file_format: 1

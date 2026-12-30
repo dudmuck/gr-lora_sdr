@@ -211,8 +211,8 @@ class qa_multi_sf(LoraTestCase):
 
     def test_010_channel_filter_default(self):
         """The filter is on by default, but there is nothing to filter when the sampling rate is the bandwidth."""
-        for samp_rate, kwargs, name in ((2 * BW, {}, "channel_filter"), (BW, {}, "copy"),
-                                        (2 * BW, {"channel_filter": False}, "copy")):
+        for samp_rate, kwargs, name in ((2 * BW, {}, "channel_filter"), (BW, {}, "tag_gate"),
+                                        (2 * BW, {"channel_filter": False}, "tag_gate")):
             with self.subTest(samp_rate=samp_rate, **kwargs):
                 rx = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=BW, samp_rate=samp_rate, sfs=(7,), print_rx=False, **kwargs)
                 self.assertEqual(rx.input_buffer.name(), name)

@@ -32,8 +32,9 @@ namespace gr {
        * \brief Return a shared_ptr to a new instance of lora_sdr::channel_filter.
        *
        * \param taps symmetrical taps of the filter, an odd number of them
+       * \param pass_tags pass on all tags. Otherwise only rx_time, which tells the time of a sample.
        */
-      static sptr make(const std::vector<float> &taps);
+      static sptr make(const std::vector<float> &taps, bool pass_tags = true);
     };
 
   } // namespace lora_sdr
