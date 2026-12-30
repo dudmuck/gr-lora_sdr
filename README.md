@@ -95,7 +95,9 @@ receiver = lora_sdr.lora_sdr_lora_rx_multi_channel(2e6, 903e6, channels, sync_wo
 
 It takes each channel out of the signal with the block `channel_selector` and gives it to a `lora_sdr_lora_rx_multi_sf`. Its message port `pdu` gives the frames of all channels, with the same entries and with `channel`, the position in the list. The sampling rate has to be a multiple of each bandwidth. A radio often has a spurious signal in the middle of its band, so choose a center frequency that isn't in a narrow channel.
 
-Simulated with these nine channels and frames of 23 bytes, about 30 % of the time in each channel: all 457 frames are received with an SNR of 5 dB, and all 339 with -6 dB. Each one comes once, with the right channel. Its end is right within 0.2 µs and 0.7 µs. A frame is still received while another one 200 kHz beside it is 55 dB stronger. The receiver takes 0.43 cores of a desktop CPU when a file is processed as fast as possible. At the pace of a radio, it is 1.4 to 1.9 cores, because the CPU has to wake up the blocks again and again. The signal is processed in portions of 4 ms, so a frame at the end of a file needs 5 ms of signal behind it. Not tested with a radio so far.
+Simulated with these nine channels and frames of 23 bytes, about 30 % of the time in each channel: all 457 frames are received with an SNR of 5 dB, and all 339 with -6 dB. Each one comes once, with the right channel. Its end is right within 0.2 µs and 0.7 µs. A frame is still received while another one 200 kHz beside it is 55 dB stronger. The receiver takes 0.43 cores of a desktop CPU when a file is processed as fast as possible. At the pace of a radio, it is 1.4 to 1.9 cores, because the CPU has to wake up the blocks again and again. The signal is processed in portions of 4 ms, so a frame at the end of a file needs 5 ms of signal behind it.
+
+Tested with a LimeSDR Mini 2 at 2 MS/s and an LR1110: all 150 frames received, spread over nine such channels at 913.5 to 914.9 MHz, one frame at a time. The end of each frame fits the recorded signal within 0.2 µs. The receiver took 1.8 cores, and no samples were lost in 169 s.
 
 ### Time of a frame
 
