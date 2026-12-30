@@ -55,7 +55,7 @@ namespace gr {
       int down_bin() const { return m_down_bin; }               ///< bin of the downchirps, when add() returned true
 
     private:
-      static constexpr double FALSE_RATE = 1e-5; ///< patterns found in noise, per window
+      static constexpr double FALSE_RATE = 1e-3; ///< patterns found in noise, per window. Most of them don't get through the checks after this one.
       static constexpr float MIN_AMPLITUDE = 1.2f; ///< of each symbol, relative to the noise
       /// Each symbol also has at least this part of the amplitude of the upchirps, minus a margin for the noise
       static constexpr float LEVEL_FACTOR = 0.7f, LEVEL_MARGIN = 1.5f;

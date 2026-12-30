@@ -200,6 +200,21 @@ class qa_weak_frames(FrameSyncTestCase):
         data, _, _ = self._receive(samples, sf, snr=20, center_freq=4000000000, soft_decoding=True)
         self.assertGreaterEqual(data.count(b"LoRa!"), 0.95 * 6 * n_copies)
 
+    def test_013_weak_end_of_the_preamble(self):
+        """The search for the end of a preamble also accepts symbols that are weaker than the rest of the frame."""
+        for sf, snr, minimum in (5, -2, 142), (7, -8, 130), (9, -14, 116):
+            payload, n, rng = b"LoRa!", OS << sf, np.random.default_rng(1)
+            frame = self._frame(payload.decode(), sf)
+            frames = [np.zeros(20 * n)]
+            for _ in range(200):
+                samples = frame[rng.integers(STEPS)::STEPS]
+                samples = samples * np.exp(2j * np.pi * rng.uniform(-2, 2) / n * np.arange(len(samples)))
+                samples[8 * n:12 * n + n // 4] *= 10 ** (-5 / 20)
+                frames += [samples, np.zeros(10 * n + rng.integers(n))]
+            data, _, _ = self._receive(frames, sf, snr=snr, center_freq=4000000000, soft_decoding=True)
+            with self.subTest(sf=sf):
+                self.assertGreaterEqual(data.count(payload), minimum)
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_weak_frames)
