@@ -21,10 +21,11 @@ RATE = 2000000
 CHANNELS = [(902.3e6 + 200e3 * i, 125000, (7, 8, 9, 10)) for i in range(8)] + [(903e6, 500000, (8,))]
 
 
-def make_frames(settings, rate):
-    """Samples of each frame (payload, sf, bw) with an amplitude of 1, from the start of the preamble to the end of the last symbol"""
+def make_frames(settings, rate, **kind):
+    """Samples of each frame (payload, sf, bw) with an amplitude of 1, from the start of the preamble to the end of the last symbol.
+    kind: more parameters of frame_tx"""
     messages = [make_pdu(payload, sf=sf, bw=bw) for payload, sf, bw in settings]
-    tb, source, transmitter, sink = gr.top_block(), Messages(messages), lora_sdr.frame_tx(samp_rate=rate), blocks.vector_sink_c()
+    tb, source, transmitter, sink = gr.top_block(), Messages(messages), lora_sdr.frame_tx(samp_rate=rate, **kind), blocks.vector_sink_c()
     tb.msg_connect((source, "out"), (transmitter, "in"))
     tb.connect(transmitter, sink)
     tb.start()

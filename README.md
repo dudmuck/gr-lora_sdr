@@ -129,6 +129,24 @@ Tested with an LR1110 as the device and a LimeSDR Mini 2 as the gateway, at 1 MS
 
 With simulated frames and an SNR of 15 dB, at 125 kHz and 250 kS/s, the error is below 1 µs at SF5 to SF11 and below 1.5 µs at SF12. Near the sensitivity limit, it is up to 2 µs. With 168 recorded frames of an LR1110, the end fits the symbol boundaries in the signal within 1.3 µs. The transmitter itself switches off about 38 µs after the last symbol.
 
+### Gateway with Basic Station
+
+`station_bridge` makes an SDR the radio of [Basic Station](https://github.com/lorabasics/basicstation), the program that connects a LoRaWAN gateway to its network server. The station needs the build variant `sdr`, in which `src/lgwsdr.c` takes the place of the driver for the SX1301. It isn't part of Basic Station 2.0.6. Both programs run on the same computer and talk through a socket. Its path is the parameter `device` in `station.conf`, with 63 characters at most:
+
+```sh
+python3 -m gnuradio.lora_sdr.station_bridge /run/user/1000/lora_radio --tx-gain 30 --tx-freq 925.4e6
+```
+
+- The station passes on the channels that the network server wants, and the program starts the receiver for them, again when the plan changes. The sampling rate is the lowest one that is enough, for example 2 MS/s for the first eight channels in the USA and the wide one.
+- The counter of the station is the sample clock of the radio. The program tells the station four times per second how it relates to the clock of the computer.
+- Without `--tx-gain`, nothing is sent. The power that the server wants is ignored. `--tx-freq` is the middle of all frequencies for sending. Only transmit into a cable or where it is allowed.
+- `--rssi-offset` turns the power of the samples into dBm at the antenna. It depends on the radio and its gain, so it has to be measured.
+- The station hands over a frame 60 ms before its start and leaves 20 ms between two frames (`TX_AIM_GAP` and `TX_MIN_GAP`). If the radio can't send a frame, the station is told and tries the second receive window.
+- If the radio gives no samples for 3 s, the program ends, and the station ends as well. A service manager such as systemd can start the program again. The station starts itself again with the option `-d`.
+- Not possible: FSK, listen before talk, beacons of class B, and frames for devices with other settings than coding rate 4/5, inverted IQ, no CRC and a preamble of 8 symbols.
+
+Tested with the real station, a small network server and a simulated radio at 2 MS/s, whose clock was 20 ppm faster or 50 ppm slower than the one of the computer, with nine channels of the US915 band. As long as the connection to the server lasted, all frames arrived there, and all answers were sent with the right contents and frequency. Timestamps and starts were within 0.5 µs, the rounding of the counter. The program took 1.4 cores, including the simulated radio. When the server ended the connection, the answers that were still to come for earlier frames were lost. When it then wanted other channels, two frames were lost as well, because the radio started again. Not tested with a radio so far.
+
 ## Reference
 ### Original publication
 J. Tapparel, O. Afisiadis, P. Mayoraz, A. Balatsoukas-Stimming and A. Burg, "An Open-Source LoRa Physical Layer Prototype on GNU Radio," 2020 IEEE 21st International Workshop on Signal Processing Advances in Wireless Communications (SPAWC), Atlanta, GA, USA, 2020, pp. 1-5.
