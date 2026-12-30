@@ -16,6 +16,15 @@ import signal
 from . import lora_sdr_python as lora_sdr
 
 class lora_sdr_lora_tx(gr.hier_block2):
+    """Complete LoRa transmitter
+
+    The message port in takes payloads: a string (PMT symbol), or a PDU with 1 to 255 bytes (u8vector), which can have any
+    values. The dictionary of a PDU can contain tx_time, the time for the first sample of the frame, as a tuple of whole
+    seconds and the fraction of a second. This sample then gets a tag tx_time with that value, for radio blocks that send at
+    a given time, such as lora_sdr_soapy_radio. A PDU with a wrong tx_time isn't sent. Each frame starts with a tag frame_len,
+    the number of its samples.
+    """
+
     def __init__(self, bw=125000, cr=1, has_crc=True, impl_head=False, samp_rate=250000, sf=7, ldro_mode=2, frame_zero_padd=2**7, sync_word=[0x12], legacy_sf56=False, invert_iq=False):
         gr.hier_block2.__init__(
             self, "lora_sdr_lora_tx",

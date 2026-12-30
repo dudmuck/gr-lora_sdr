@@ -111,6 +111,10 @@ namespace gr
                         if (nitems_to_process) add_item_tag(0, tags[0]);
                     }
 
+                    get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("tx_time"));
+                    if (tags.size() && nitems_to_process)
+                        add_item_tag(0, nitems_written(0), tags[0].key, tags[0].value);
+
                     m_cnt = 0;
                 }
             }

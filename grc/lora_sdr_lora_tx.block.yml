@@ -89,6 +89,7 @@ asserts:
 documentation: |-
     Complete LoRa transmitter
     Hierarchical block containing a complete LoRa transmitter.
+        in(msg): the payload as a PMT message string, or a PDU with 1 to 255 bytes (u8vector). With an entry tx_time in its dictionary, a tuple of seconds and fraction of a second, the first sample of the frame gets a tag tx_time for radio blocks that send at a given time.
 
     Parameters:
         - Output sampling rate: Output sampling rate (Should be an integer multiple of Bandwidth)

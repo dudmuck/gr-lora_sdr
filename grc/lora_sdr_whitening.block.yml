@@ -60,7 +60,7 @@ documentation: |-
             Length tag key: the key of the length tag 
             is_hex: If True, the input file contains hex values as sequence of digits, with frames separated with the separator. e.g(6669727374207061636b6574,7365636f6e64207061636b6574,). Else the file contains sequence of chars with frames separated by the separator. e.g(first packet,second packet).
         Input:
-            msg: the payload as a PMT message string
+            msg: the payload as a PMT message string, or a PDU with the payload as bytes (u8vector). An entry tx_time in its dictionary, a tuple of seconds and fraction of a second, becomes a tag at the first item of the frame.
                 or
             in: a file source with payloads separated by separator.
             dict: a dictionary to set parameters such as sf, bw, cr

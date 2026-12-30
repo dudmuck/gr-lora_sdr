@@ -21,6 +21,7 @@ namespace gr {
         tag_t m_config_tag;
         tag_t m_framelen_tag;
         bool m_has_config_tag; ///<indicate that a configuration tag was received
+        pmt::pmt_t m_tx_time = pmt::PMT_NIL; ///< value of the tx_time tag of the frame, if there is one
         bool m_impl_head; ///< implicit header mode (only matters with long interleaving)
         bool m_legacy_sf56; ///< SX127x frame format at SF5 and SF6
         int m_ninput_required; ///< number of input items to wait for

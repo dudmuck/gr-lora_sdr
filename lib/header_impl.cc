@@ -36,7 +36,7 @@ namespace gr
             m_header.resize(5);
 
             set_tag_propagation_policy(TPP_DONT);
-            m_tags.resize(3);
+            m_tags.resize(4);
             m_cnt_header_nibbles = 0;
             m_has_config_tag = false;
         }
@@ -89,6 +89,18 @@ namespace gr
             m_header[4] = c3 << 3 | c2 << 2 | c1 << 1 | c0;
         }
 
+        void header_impl::add_frame_tags()
+        {
+            add_item_tag(0, m_tags[0]);
+            add_item_tag(0, m_tags[1]);
+            if (m_has_config_tag)
+                add_item_tag(0, m_tags[2]);
+            m_has_config_tag = false;
+            if (m_has_time_tag)
+                add_item_tag(0, m_tags[3]);
+            m_has_time_tag = false;
+        }
+
         int header_impl::li_work(const uint8_t *in, uint8_t *out, int ninput, int noutput)
         {
             // Payload nibbles the header block has room for, after the 5 of the header.
@@ -111,11 +123,7 @@ namespace gr
                 *out++ = in[i] ^ (i % 2 ? mask >> 4 : mask & 0x0F);
             }
 
-            add_item_tag(0, m_tags[0]);
-            add_item_tag(0, m_tags[1]);
-            if (m_has_config_tag)
-                add_item_tag(0, m_tags[2]);
-            m_has_config_tag = false;
+            add_frame_tags();
             m_li_frame = false;
             consume_each(pay_nibbles);
             return n_out;
@@ -183,6 +191,14 @@ namespace gr
                         m_has_config_tag = true;
                     }
 
+                    get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("tx_time"));
+                    m_has_time_tag = tags.size() > 0;
+                    if (m_has_time_tag)
+                    {
+                        tags[0].offset = nitems_written(0);
+                        m_tags[3] = tags[0];
+                    }
+
                     m_li_frame = li_explicit();
                     int frame_len = m_payload_len * 2 + (m_impl_head ? 0 : 5); // 5 being the explicit header length
                     if (m_li_frame) // the payload nibbles left over in the header block are sent again after it
@@ -203,10 +219,7 @@ namespace gr
                     build_header();
 
                     //add tag
-                    add_item_tag(0, m_tags[0]);
-                    add_item_tag(0, m_tags[1]);
-                    if(m_has_config_tag) add_item_tag(0, m_tags[2]);
-                    m_has_config_tag = false;
+                    add_frame_tags();
                 }
 
                 for (int i = 0; i < nitems_to_process; i++)
@@ -226,10 +239,7 @@ namespace gr
             }
             if (m_impl_head && m_cnt_nibbles == 0)
             {
-                add_item_tag(0, m_tags[0]);
-                add_item_tag(0, m_tags[1]);
-                if(m_has_config_tag) add_item_tag(0, m_tags[2]);
-                m_has_config_tag = false;
+                add_frame_tags();
             }
             for (int i = out_offset; i < nitems_to_process; i++)
             {

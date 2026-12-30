@@ -56,8 +56,54 @@ namespace gr
             }
             //  payload_str.push_back(random_string(rand()%253+2));
             // payload_str.push_back(rand()%2?"12345":"abcdefghijklmnop");
-            payload_str.push_back(pmt::symbol_to_string(message));
+            if (!pmt::is_pair(message) || !pmt::is_u8vector(pmt::cdr(message)))
+            {
+                add_payload(pmt::symbol_to_string(message));
+                return;
+            }
+
+            // PDU: the payload as bytes. Nothing is sent at a wrong time or in a wrong way instead of an error.
+            const std::vector<uint8_t> bytes = pmt::u8vector_elements(pmt::cdr(message));
+            if (bytes.empty() || bytes.size() > 255)
+            {
+                d_logger->warn("PDU ignored: {:d} bytes, a frame has 1 to 255", bytes.size());
+                return;
+            }
+            pmt::pmt_t tx_time = pmt::PMT_NIL;
+            if (pmt::is_dict(pmt::car(message)))
+                tx_time = pmt::dict_ref(pmt::car(message), pmt::string_to_symbol("tx_time"), pmt::PMT_NIL);
+            if (!pmt::is_null(tx_time))
+            {
+                // Python makes a long of the seconds, and of a fraction without decimals
+                const auto is_whole = [](pmt::pmt_t x) { return pmt::is_uint64(x) || (pmt::is_integer(x) && pmt::to_long(x) >= 0); };
+                if (!pmt::is_tuple(tx_time) || pmt::length(tx_time) != 2 || !is_whole(pmt::tuple_ref(tx_time, 0)) ||
+                    !(pmt::is_real(pmt::tuple_ref(tx_time, 1)) || is_whole(pmt::tuple_ref(tx_time, 1))))
+                {
+                    d_logger->warn("PDU ignored: tx_time has to be a tuple of whole seconds and the fraction of a second");
+                    return;
+                }
+                tx_time = pmt::make_tuple(pmt::from_uint64(pmt::to_uint64(pmt::tuple_ref(tx_time, 0))),
+                                          pmt::from_double(pmt::to_double(pmt::tuple_ref(tx_time, 1))));
+            }
+            std::string payload(bytes.begin(), bytes.end());
+            if (m_is_hex) // the queue contains hex digits
+            {
+                payload.clear();
+                for (const uint8_t byte : bytes)
+                {
+                    payload.push_back("0123456789abcdef"[byte >> 4]);
+                    payload.push_back("0123456789abcdef"[byte & 0x0F]);
+                }
+            }
+            add_payload(payload, tx_time);
         }
+
+        void whitening_impl::add_payload(const std::string &payload, pmt::pmt_t tx_time)
+        {
+            payload_str.push_back(payload);
+            m_tx_times.push_back(tx_time);
+        }
+
         void whitening_impl::frame_info_handler(pmt::pmt_t frame_info)
         {
             // std::cout<<" info "<<std::endl;
@@ -120,7 +166,7 @@ namespace gr
                         m_input_byte_cnt++;
                         if (m_input_byte_cnt == m_frame_len)
                         {
-                            payload_str.push_back(s);
+                            add_payload(s);
                         }
                     }
                 }
@@ -133,7 +179,7 @@ namespace gr
                         if (in[i] == m_separator)
                         {
                             consume_each(sizeof(m_separator)); // consume the m_separator character
-                            payload_str.push_back(s);
+                            add_payload(s);
                             break;
                         }
                         s.push_back(in[i]);
@@ -166,6 +212,9 @@ namespace gr
 
                 add_item_tag(0, nitems_written(0), pmt::string_to_symbol("payload_str"), pmt::string_to_symbol(payload_str.front()));
 
+                if (!pmt::is_null(m_tx_times.front()))
+                    add_item_tag(0, nitems_written(0), pmt::string_to_symbol("tx_time"), m_tx_times.front());
+
                 std::copy(payload_str.front().begin(), payload_str.front().end(), std::back_inserter(m_payload));
 
                 for (unsigned int i = 0; i < m_payload.size(); i++)
@@ -176,6 +225,7 @@ namespace gr
                 noutput_items = 2 * m_payload.size();
                 m_payload.clear();
                 payload_str.erase(payload_str.begin());
+                m_tx_times.erase(m_tx_times.begin());
             }
             else
                 noutput_items = 0;

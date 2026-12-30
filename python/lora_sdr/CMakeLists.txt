@@ -60,3 +60,4 @@ GR_ADD_TEST(qa_crc_verif ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/g
 GR_ADD_TEST(qa_short_frames ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_short_frames.py)
 GR_ADD_TEST(qa_reception_info ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_reception_info.py)
 GR_ADD_TEST(qa_soapy_radio ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_soapy_radio.py)
+GR_ADD_TEST(qa_tx_time ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_tx_time.py)

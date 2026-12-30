@@ -17,12 +17,14 @@ namespace gr
       char m_separator;                     ///< the separator for file inputs
       std::vector<uint8_t> m_payload;       ///< store the payload bytes
       std::vector<std::string> payload_str; ///< payload as a string
+      std::vector<pmt::pmt_t> m_tx_times;   ///< for each payload, when its first sample is to be sent, or PMT_NIL
       bool m_file_source;                   ///< indicate that the payload are provided by a file through an input stream
       bool m_use_length_tag;                ///< whether to use the length tag to separate frames or the separator character
       std::string m_length_tag_name;        ///< name/key of the length tag
       int m_input_byte_cnt;                 ///< number of bytes from the input already processed
       uint64_t m_tag_offset;                ///< offset of the length tag
   
+      void add_payload(const std::string &payload, pmt::pmt_t tx_time = pmt::PMT_NIL);
       void msg_handler(pmt::pmt_t message);
       void frame_info_handler(pmt::pmt_t frame_info);
 

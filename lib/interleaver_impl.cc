@@ -54,6 +54,8 @@ namespace gr
         add_item_tag(0, m_config_tag);
         m_has_config_tag = false;
       }
+      if (!pmt::is_null(m_tx_time))
+        add_item_tag(0, nitems_written(0), pmt::string_to_symbol("tx_time"), m_tx_time);
     }
 
     uint32_t interleaver_impl::li_first_codewords() const
@@ -189,6 +191,8 @@ namespace gr
             int new_bw = pmt::to_long(pmt::dict_ref(tags[0].value, pmt::string_to_symbol("bw"), err_bw));
             update_var(new_cr, new_sf, new_bw);
           }
+          get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("tx_time"));
+          m_tx_time = tags.size() ? tags[0].value : pmt::PMT_NIL;
           // std::cout<<"update tag"<<std::endl;
           // std::cout<<"Sf Interleaver inside "<< static_cast<int>(m_sf) <<std::endl;
           m_framelen_tag.value = pmt::from_long(cr_is_li(m_cr)

@@ -20,11 +20,14 @@ namespace gr {
 
       bool m_li_frame = false; ///< waiting for the whole of a long interleaving frame
       bool m_has_config_tag; ///<indicate that a configuration tag was received
+      bool m_has_time_tag = false; ///<indicate that the frame has a tx_time tag
 
 
       std::vector<tag_t> m_tags;
       void msg_handler(pmt::pmt_t message);
 
+      /// Pass on the tags of the current frame, at its first item
+      void add_frame_tags();
       /// Fill m_header with the explicit header of the current frame
       void build_header();
       /// Explicit header and long interleaving

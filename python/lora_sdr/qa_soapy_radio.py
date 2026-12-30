@@ -5,7 +5,6 @@
 """Time of received samples and of bursts, with a simulated radio. No test uses a real one."""
 
 import collections
-import queue
 import threading
 import time
 
@@ -133,21 +132,6 @@ def time_value(ticks):
     return pmt.make_tuple(pmt.from_uint64(int(ticks // RATE)), pmt.from_double(ticks % RATE / RATE))
 
 
-class TimeTagger(gr.sync_block):
-    """Gives the next time in the queue to each frame."""
-
-    def __init__(self):
-        gr.sync_block.__init__(self, "time_tagger", [np.complex64], [np.complex64])
-        self.times = queue.Queue()
-
-    def work(self, input_items, output_items):
-        n = len(output_items[0])
-        output_items[0][:] = input_items[0]
-        for tag in self.get_tags_in_window(0, 0, n, pmt.intern("frame_len")):
-            self.add_item_tag(0, tag.offset, pmt.intern("tx_time"), self.times.get())
-        return n
-
-
 class Gateway(gr.basic_block):
     """Calls a function for each PDU, and sends messages."""
 
@@ -161,8 +145,8 @@ class Gateway(gr.basic_block):
     def handle(self, pdu):
         self.function(pdu)
 
-    def send(self, payload):
-        self.message_port_pub(pmt.intern("out"), pmt.intern(payload))
+    def send(self, payload, **info):
+        self.message_port_pub(pmt.intern("out"), pmt.cons(pmt.to_pmt(info), pmt.init_u8vector(len(payload), list(payload))))
 
 
 class qa_soapy_radio(gr_unittest.TestCase):
@@ -277,7 +261,7 @@ class qa_soapy_radio(gr_unittest.TestCase):
     def test_007_answer_to_a_frame(self):
         """The complete way of a gateway: a frame is received after lost samples, and the answer starts 0.5 s after its end."""
         sf, bw = 7, 125000
-        frame = self._lora_frame("an uplink", sf, bw)
+        frame, downlink = self._lora_frame(b"an uplink", sf, bw), bytes(range(250, 256)) + bytes(5)
         start = 150000
         rng = np.random.default_rng(1)
         air = 0.01 * (rng.standard_normal(2 * RATE) + 1j * rng.standard_normal(2 * RATE)).astype(np.complex64)
@@ -289,17 +273,16 @@ class qa_soapy_radio(gr_unittest.TestCase):
         receiver = lora_sdr.lora_sdr_lora_rx_multi_sf(bw=bw, samp_rate=RATE, sfs=(7, 8), print_rx=False)
         transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, invert_iq=True, frame_zero_padd=0)
         transmitter.lora_sdr_modulate_0.set_min_output_buffer(4 * (RATE // bw << sf))
-        tagger, reports, end_times = TimeTagger(), blocks.message_debug(), []
+        reports, end_times = blocks.message_debug(), []
 
         def answer(pdu):
             info = pmt.to_python(pmt.car(pdu))
             seconds, fraction = info["end_time"]
             end_times.append(seconds + fraction)
-            tagger.times.put(time_value((end_times[-1] + 0.5) * RATE))
-            gateway.send("a downlink")
+            gateway.send(downlink, tx_time=(seconds, fraction + 0.5))
         gateway = Gateway(answer)
         tb.connect(radio, receiver)
-        tb.connect(transmitter, tagger, radio)
+        tb.connect(transmitter, radio)
         tb.msg_connect((receiver, "pdu"), (gateway, "in"))
         tb.msg_connect((gateway, "out"), (transmitter, "in"))
         tb.msg_connect((radio, "tx_status"), (reports, "store"))
@@ -315,7 +298,7 @@ class qa_soapy_radio(gr_unittest.TestCase):
         self.assertEqual([pmt.to_python(reports.get_message(i))["result"] for i in range(reports.num_messages())], ["sent"])
         (tick, burst), = device.sent()
         self.assertAlmostEqual(tick, end + 0.5 * RATE, delta=3)
-        np.testing.assert_allclose(burst, self._lora_frame("a downlink", sf, bw, True), atol=1e-6)
+        np.testing.assert_allclose(burst, self._lora_frame(downlink, sf, bw, True), atol=1e-6)
 
     def _lora_frame(self, payload, sf, bw, invert_iq=False):
         transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, invert_iq=invert_iq, frame_zero_padd=0)

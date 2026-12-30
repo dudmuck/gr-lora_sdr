@@ -143,6 +143,10 @@ namespace gr
                             add_item_tag(0, m_config_tag);
                         }
 
+                        get_tags_in_window(tags, 0, 0, 1, pmt::string_to_symbol("tx_time"));
+                        if (tags.size())
+                            add_item_tag(0, nitems_written(0), tags[0].key, tags[0].value);
+
                         m_framelen_tag.offset = nitems_written(0);
 
                         m_framelen_tag.value = pmt::from_long(int((m_frame_len + m_preamb_len + 4.25 + m_fine_sync_symbols) * m_samples_per_symbol + m_inter_frame_padding ));
