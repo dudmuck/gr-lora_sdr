@@ -148,15 +148,17 @@ class StationBridge:
     tx_freq: the middle of all frequencies on which the station sends, None for the middle of the received channels
     tx_bandwidth: of the analog filter in Hz. It has to cover twice the largest distance from tx_freq.
     amplitude: of the sent signal, 1 at most
-    rssi_offset: what to add to the power of the samples (0 dB for amplitude 1) for the power at the antenna in dBm
+    rssi_offset: what to add to the power of the samples (0 dB for amplitude 1) for the power at the antenna in dBm. None for
+        -1 - rx_gain, which is right within 2 dB for a LimeSDR Mini 2 at 915 MHz with 30 to 55 dB (antenna LNAW).
     log: function for one line of text
     radio_args: more parameters of lora_sdr_soapy_radio
     """
 
     def __init__(self, path, device, samp_rate=None, rx_gain=40, tx_gain=None, tx_freq=None, tx_bandwidth=10e6, amplitude=0.5,
-                 rssi_offset=-70, log=print, **radio_args):
+                 rssi_offset=None, log=print, **radio_args):
         self.path, self.device, self.samp_rate, self.rx_gain, self.tx_gain = path, device, samp_rate, rx_gain, tx_gain
-        self.tx_freq, self.tx_bandwidth, self.amplitude, self.rssi_offset = tx_freq, tx_bandwidth, amplitude, rssi_offset
+        self.tx_freq, self.tx_bandwidth, self.amplitude = tx_freq, tx_bandwidth, amplitude
+        self.rssi_offset = -1 - rx_gain if rssi_offset is None else rssi_offset
         self.log, self.radio_args = log, radio_args
         self.plan = self.flowgraph = self.station = None
         self.lock = threading.Lock()  # for the station and the sent frames, which the threads of GNU Radio use as well
@@ -406,7 +408,8 @@ def main():
     parser.add_argument("--rx-gain", type=float, default=40, help="in dB (default: %(default)s)")
     parser.add_argument("--rx-antenna", default="")
     parser.add_argument("--rx-bandwidth", type=float, default=0, help="of the analog filter in Hz (default: the one of the driver)")
-    parser.add_argument("--rssi-offset", type=float, default=-70, help="dBm at the antenna for a signal of amplitude 1 (default: %(default)s)")
+    parser.add_argument("--rssi-offset", type=float,
+                        help="dBm at the antenna for a signal of amplitude 1 (default: -1 - RX_GAIN, for a LimeSDR Mini 2 at 915 MHz)")
     parser.add_argument("--tx-gain", type=float, help="in dB. Without it, nothing is sent")
     parser.add_argument("--tx-freq", type=float, help="middle of the frequencies for sending in Hz (default: the one of the channels)")
     parser.add_argument("--tx-antenna", default="")

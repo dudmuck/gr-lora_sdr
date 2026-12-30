@@ -193,7 +193,8 @@ class qa_station_bridge(gr_unittest.TestCase):
 
     def test_004_receive_only(self):
         device = SimulatedLime()
-        self._bridge(device)
+        bridge = self._bridge(device, rx_gain=30)
+        self.assertEqual(bridge.rssi_offset, -31)
         station = Station(self, self.path)
         station.start(CHANNELS)
         station.send(1, int(station.count()) + 60000)
