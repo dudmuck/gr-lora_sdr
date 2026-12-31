@@ -131,7 +131,7 @@ With simulated frames and an SNR of 15 dB, at 125 kHz and 250 kS/s, the error is
 
 ### Gateway with Basic Station
 
-`station_bridge` makes an SDR the radio of [Basic Station](https://github.com/lorabasics/basicstation), the program that connects a LoRaWAN gateway to its network server. The station needs the build variant `sdr`, in which `src/lgwsdr.c` takes the place of the driver for the SX1301. It isn't part of Basic Station 2.0.6. Both programs run on the same computer and talk through a socket. Its path is the parameter `device` in `station.conf`, with 63 characters at most:
+`station_bridge` makes an SDR the radio of [Basic Station](https://github.com/lorabasics/basicstation), the program that connects a LoRaWAN gateway to its network server. The station needs the build variant `sdr`, in which `src/lgwsdr.c` takes the place of the driver for the SX1301. It isn't part of Basic Station 2.0.6, but in the branch [sdr-radio](https://github.com/dudmuck/basicstation/tree/sdr-radio) of a fork. Both programs run on the same computer and talk through a socket. Its path is the parameter `device` in `station.conf`, with 63 characters at most:
 
 ```sh
 python3 -m gnuradio.lora_sdr.station_bridge /run/user/1000/lora_radio --tx-gain 30 --tx-freq 925.4e6
