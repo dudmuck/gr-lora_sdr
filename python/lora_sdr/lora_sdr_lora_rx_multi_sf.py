@@ -23,21 +23,20 @@ class _frame_collector(gr.basic_block):
     def __init__(self, n_connections):
         gr.basic_block.__init__(self, "frame_collector", in_sig=None, out_sig=None)
         self.n_connections = self.n_running = n_connections
-        for port, handler in (("out", self._pass_out), ("pdu", self._pass_pdu)):
-            self.message_port_register_in(pmt.intern(port))
+        self.message_port_register_in(pmt.intern("pdu"))
+        self.set_msg_handler(pmt.intern("pdu"), self._pass_pdu)
+        for port in "out", "pdu":
             self.message_port_register_out(pmt.intern(port))
-            self.set_msg_handler(pmt.intern(port), handler)
         self.set_msg_handler(pmt.intern("system"), self._sender_finished)
 
     def start(self):
         self.n_running = self.n_connections
         return True
 
-    def _pass_out(self, msg):
-        self.message_port_pub(pmt.intern("out"), msg)
-
     def _pass_pdu(self, msg):
         self.message_port_pub(pmt.intern("pdu"), msg)
+        if pmt.is_pair(self.message_subscribers(pmt.intern("out"))):  # GNU Radio keeps every symbol forever
+            self.message_port_pub(pmt.intern("out"), pmt.intern(bytes(pmt.u8vector_elements(pmt.cdr(msg)))))
 
     def _sender_finished(self, msg):
         """A block that finishes sends this message once for each connection of its message ports."""
@@ -136,7 +135,7 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             self.input_buffer.set_min_output_buffer(port, 2 * int(samp_rate / bw) * ((1 << max(self.sfs)) + 2))
         self.connect(self, self.input_buffer)
 
-        self.collector = _frame_collector(2 * len(self.sfs))
+        self.collector = _frame_collector(len(self.sfs))
         self.msg_connect((self.collector, "out"), (self, "out"))
         self.msg_connect((self.collector, "pdu"), (self, "pdu"))
         if print_rx:
@@ -153,5 +152,4 @@ class lora_sdr_lora_rx_multi_sf(gr.hier_block2):
             self.receivers[sf] = rx
             for port in ports:
                 self.connect((self.input_buffer, port), (rx, port))
-            self.msg_connect((rx, "out"), (self.collector, "out"))
             self.msg_connect((rx, "pdu"), (self.collector, "pdu"))

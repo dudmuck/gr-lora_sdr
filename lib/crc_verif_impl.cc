@@ -73,7 +73,9 @@ namespace gr
 
         void crc_verif_impl::publish_frame()
         {
-            message_port_pub(pmt::intern("msg"), pmt::mp(message_str));
+            // GNU Radio keeps every symbol forever, and the more there are, the longer it takes to find one
+            if (pmt::is_pair(message_subscribers(pmt::intern("msg"))))
+                message_port_pub(pmt::intern("msg"), pmt::mp(message_str));
             message_port_pub(pmt::intern("pdu"),
                              pmt::cons(current_tag.value, pmt::init_u8vector(message_str.size(), (const uint8_t *)message_str.data())));
         }

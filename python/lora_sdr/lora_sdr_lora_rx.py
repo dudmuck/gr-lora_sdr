@@ -38,7 +38,8 @@ class lora_sdr_lora_rx(gr.hier_block2):
     tags with the signal. channel_filter needs no such value.
 
     The message port pdu gives the payload with a dictionary that tells the parameters of the frame, and when and how it was
-    received, see lora_sdr_lora_rx_multi_sf. The tags of the output contain the same.
+    received, see lora_sdr_lora_rx_multi_sf. The tags of the output contain the same. The message port out gives the payload
+    alone, as a symbol. Don't connect it in a program that runs for weeks, because GNU Radio never forgets a symbol.
     """
 
     def __init__(self, center_freq=868100000, bw=125000, cr=1, has_crc=True, impl_head=False, pay_len=255, samp_rate=250000, sf=7,sync_word=[0x12], soft_decoding=False, ldro_mode=2, print_rx=[True,True], legacy_sf56=False, invert_iq=False, channel_filter=False, unfiltered_input=False, carrier_search=True, input_delay=0):

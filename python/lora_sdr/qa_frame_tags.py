@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""Small buffers between the blocks of the receiver, so that the tags of old frames don't stay in memory."""
+"""Memory of a receiver that runs for long: nothing of old frames stays, neither their tags nor their payloads."""
 
 import ctypes
 import mmap
@@ -23,6 +23,21 @@ def frame_info(offset, **info):
     for key, number in info.items():
         value = pmt.dict_add(value, pmt.intern(key), pmt.from_bool(number) if isinstance(number, bool) else pmt.from_long(number))
     return gr.tag_utils.python_to_tag((offset, pmt.intern("frame_info"), value))
+
+
+class _MemoryInfo(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks",
+                                                     "fordblks", "keepcost")]
+
+
+LIBC = ctypes.CDLL(None) if os.name == "posix" else None
+needs_glibc = unittest.skipUnless(hasattr(LIBC, "mallinfo2"), "needs glibc")
+
+
+def memory_in_use():
+    LIBC.mallinfo2.restype = _MemoryInfo
+    info = LIBC.mallinfo2()
+    return info.uordblks + info.hblkhd
 
 
 class _SlowSink(gr.sync_block):
@@ -117,14 +132,9 @@ class qa_frame_tags(gr_unittest.TestCase):
                 for block in (rx.lora_sdr_hamming_dec_0, rx.lora_sdr_header_decoder_0, rx.lora_sdr_dewhitening_0):
                     self.assertEqual(block.max_output_buffer(0), mmap.ALLOCATIONGRANULARITY)
 
-    @unittest.skipUnless(os.name == "posix" and hasattr(ctypes.CDLL(None), "mallinfo2"), "needs glibc")
-    def test_004_memory(self):
+    @needs_glibc
+    def test_004_tags(self):
         """The memory in use doesn't grow with the number of frames."""
-        class Info(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks",
-                                                             "uordblks", "fordblks", "keepcost")]
-        libc = ctypes.CDLL(None)
-        libc.mallinfo2.restype = Info
         for soft_decoding in False, True:
             with self.subTest(soft_decoding=soft_decoding):
                 tb, _, counter = self._receiver(self._frames([bytes([i]) * 20 for i in range(20)]), True, soft_decoding=soft_decoding)
@@ -133,11 +143,50 @@ class qa_frame_tags(gr_unittest.TestCase):
                 for n in 500, 2000:
                     while counter.n < n and time.monotonic() < deadline:
                         time.sleep(0.01)
-                    used.append(libc.mallinfo2().uordblks)
+                    used.append(memory_in_use())
                 tb.stop()
                 tb.wait()
                 self.assertGreaterEqual(counter.n, 2000)
                 self.assertLess(used[1] - used[0], 1e6)
+
+    @needs_glibc
+    def test_005_payloads(self):
+        """Nothing stays of payloads that never come again."""
+        size, n_frames, rng = 200, 5000, np.random.default_rng(4)
+        tags = [frame_info(i * size, crc=0, pay_len=size) for i in range(n_frames)]
+        used = []
+        for payloads in rng.integers(0, 256, (3, n_frames * size), np.uint8):
+            tb, sink = gr.top_block(), blocks.vector_sink_b()
+            tb.connect(blocks.vector_source_b(payloads.tolist(), False, 1, tags), lora_sdr.crc_verif(0, False), sink)
+            tb.run()
+            self.assertEqual(bytes(sink.data()), payloads.tobytes())
+            del tb, sink
+            used.append(memory_in_use())
+        self.assertLess(used[2] - used[1], 0.2 * n_frames * size)
+
+    def test_006_port_out(self):
+        """The port out still gives any payload as a symbol. Without a connection to it, no symbols are made."""
+        payloads = [bytes(range(i, i + 32)) for i in range(0, 256, 32)] + [b"\x00\xff\x00", b"abc"]
+        samples = self._frames(payloads)
+        kwargs = dict(bw=500000, samp_rate=1000000)
+        for connected in True, False:
+            for rx in (lora_sdr.lora_sdr_lora_rx(sf=7, print_rx=[False, False], **kwargs),
+                       lora_sdr.lora_sdr_lora_rx_multi_sf(sfs=(7, 8), print_rx=False, **kwargs)):
+                with self.subTest(connected=connected, rx=rx.name()):
+                    tb, out, pdus = gr.top_block(), blocks.message_debug(), blocks.message_debug()
+                    tb.connect(blocks.vector_source_c(samples), rx)
+                    tb.msg_connect((rx, "pdu"), (pdus, "store"))
+                    if connected:
+                        tb.msg_connect((rx, "out"), (out, "store"))
+                    tb.run()
+                    received = [bytes(pmt.u8vector_elements(pmt.cdr(pdus.get_message(i)))) for i in range(pdus.num_messages())]
+                    self.assertEqual(received, payloads)
+                    self.assertEqual(out.num_messages(), len(payloads) if connected else 0)
+                    for i in range(out.num_messages()):
+                        self.assertTrue(pmt.eq(out.get_message(i), pmt.intern(payloads[i])))  # the same object
+                    if not connected:
+                        for receiver in rx.receivers.values() if hasattr(rx, "receivers") else [rx]:
+                            self.assertFalse(pmt.is_pair(receiver.lora_sdr_crc_verif_0.message_subscribers(pmt.intern("msg"))))
 
 
 if __name__ == '__main__':
