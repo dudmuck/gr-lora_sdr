@@ -145,6 +145,12 @@ python3 -m gnuradio.lora_sdr.station_bridge /run/user/1000/lora_radio --tx-gain 
 - If the radio gives no samples for 3 s, the program ends, and the station ends as well. A service manager such as systemd can start the program again. The station starts itself again with the option `-d`.
 - Not possible: FSK, listen before talk, beacons of class B, and frames for devices with other settings than coding rate 4/5, inverted IQ, no CRC and a preamble of 8 symbols.
 
+The test `qa_basic_station` checks both programs together, with a simulated radio and a small network server. It is skipped unless `STATION_BIN` is the path of the station:
+
+```sh
+STATION_BIN=<basicstation>/build-linux-sdr/bin/station ctest -R qa_basic_station --output-on-failure
+```
+
 Tested with the real station, a small network server and a simulated radio at 2 MS/s, whose clock was 20 ppm faster or 50 ppm slower than the one of the computer, with nine channels of the US915 band. As long as the connection to the server lasted, all frames arrived there, and all answers were sent with the right contents and frequency. Timestamps and starts were within 0.5 µs, the rounding of the counter. The program took 1.4 cores, including the simulated radio. When the server ended the connection, the answers that were still to come for earlier frames were lost. When it then wanted other channels, two frames were lost as well, because the radio started again.
 
 Tested with a LimeSDR Mini 2 as well, connected to an LR1110 by cable (attenuator and splitter), with nine channels from 913.5 to 914.9 MHz. All 72 frames with SF7 to SF10 arrived at the server, and the LR1110 received all 72 answers with SF7 to SF12 on six frequencies, 1 to 5 s after its frame, some of them in the second receive window. In a recording of the same samples, the 42 answers that were in it started 0 to 1.6 µs after the wanted time, depending on the start of the radio. In a run of ten hours with a frame about every 5 s, all 7044 frames and 7043 of the 7044 answers arrived, no samples were lost, and the starts of the answers didn't drift. Each receiver keeps the tags of its last frames, so the program needs more memory at first: 30 MB more in this run, until each spreading factor of each channel had received about 150 frames of 26 bytes. After that it was almost level (0.14 MB per hour).
