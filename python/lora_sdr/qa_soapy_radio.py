@@ -24,7 +24,7 @@ RATE, PACKET, SECOND = 1000000, 1020, 10 ** 9
 DELAY = 96  # samples from the time for sending to the time when the radio receives the same signal
 TX, RX = 0, 1
 END_BURST, HAS_TIME = 2, 4
-TIMEOUT, TIME_ERROR = -1, -6
+TIMEOUT, OVERFLOW, TIME_ERROR = -1, -4, -6
 Result = collections.namedtuple("Result", "ret flags timeNs", defaults=(0, 0))
 
 
@@ -393,6 +393,28 @@ class qa_soapy_radio(gr_unittest.TestCase):
         self.assertTrue(in_time)
         radio.close()
         self.assertEqual([call for call in device.calls if call[0] == "close"], [("close", RX), ("close", TX)])
+
+    def test_010_small_buffer(self):
+        """The source goes on directly after an overflow. Otherwise, a buffer for only 50 ms would run over again and again."""
+        device, overflows = SimulatedLime(np.arange(1, 2 * RATE + 1).astype(np.complex64)), []
+        read = device.readStream
+
+        def limited_read(stream, buffers, n, flags=0, timeoutUs=100000):
+            wanted = device.tick() > 200000 and not any(overflows)
+            if wanted and timeoutUs < 100000:
+                return Result(TIMEOUT)  # The source gives out what it has. So the overflow comes with the first read of the next call.
+            if wanted or device.tick() - device.next_packet * PACKET > 50000:
+                overflows.append(wanted)
+                device.next_packet = device.tick() // PACKET
+                return Result(OVERFLOW)
+            return read(stream, buffers, n, flags, timeoutUs)
+        device.readStream = limited_read
+        samples, times, _ = self._run(device, 1)
+        self.assertTrue(any(overflows))
+        self.assertLess(len(overflows), 4)
+        self.assertGreater(len(samples), 0.8 * RATE)
+        for offset, tick in times.items():
+            self.assertEqual(samples[offset].real - 1, tick)
 
     def _lora_frame(self, payload, sf, bw, **kind):
         transmitter = lora_sdr.lora_sdr_lora_tx(bw=bw, samp_rate=RATE, sf=sf, frame_zero_padd=0, **kind)

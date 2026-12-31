@@ -18,6 +18,7 @@ import os
 import select
 import signal
 import socket
+import stat
 import struct
 import sys
 import threading
@@ -169,19 +170,22 @@ class StationBridge:
 
     @staticmethod
     def _listen(path):
+        new = path + ".new"
+        for name in path, new:  # They are deleted, so they must not be anything else, such as station.conf by mistake.
+            if os.path.lexists(name) and not stat.S_ISSOCK(os.lstat(name).st_mode):
+                raise RuntimeError(f"{name} exists and isn't a socket")
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         if os.path.exists(path):
             try:
                 listener.connect(path)
             except ConnectionRefusedError:
-                os.unlink(path)  # left over from a program that has ended. Never anything but a socket
+                os.unlink(path)  # left over from a program that has ended
             else:
                 raise RuntimeError(f"another program already uses {path}")
             finally:
                 listener.close()
             listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         # The path appears when the station can connect. If the first try fails, it waits 10 s.
-        new = path + ".new"
         if os.path.exists(new):
             os.unlink(new)
         listener.bind(new)
@@ -226,9 +230,10 @@ class StationBridge:
                 pass
             connection.close()
         else:
-            if self.station:
-                self.station.close()
-            self.station, self.epoch = connection, None  # not started yet
+            with self.lock:
+                if self.station:
+                    self.station.close()
+                self.station, self.epoch = connection, None  # not started yet
 
     def _disconnect(self, reason):
         with self.lock:
@@ -278,11 +283,11 @@ class StationBridge:
                 raise  # A new start of the program is the best chance for the radio.
             return self._disconnect(error)
         with self.lock:
-            self._write(STARTED_FORMAT.pack(STARTED, 1, b""))
             # A whole number of us, so that count and time can be converted without an error
             self.epoch = self.clocks.result(time.monotonic_ns())[0] // 1000 * 1000 - FIRST_COUNT * 1000
-            self.last_clock = -CLOCK_INTERVAL
-        self._compare_clocks()  # the station waits for the first time
+            self._write(STARTED_FORMAT.pack(STARTED, 1, b""))
+            self._write_clock()  # The station needs it before the first frame, which can come as soon as the lock is free.
+            self.last_clock = self.last_radio_time
         self.log(f"station connected, {n_channels} channels")
 
     def _send(self, number, count, freq, bw, power, preamble, size, sf, cr, invert, crc, payload):
@@ -369,8 +374,13 @@ class StationBridge:
         with self.lock:
             if self.station and self.epoch is not None and radio_time >= self.last_clock + CLOCK_INTERVAL:
                 self.last_clock = radio_time
-                now, drift = self.clocks.result(host_time)
-                self._write(CLOCK_FORMAT.pack(CLOCK, round(drift * 1e9), host_time, now - self.epoch))
+                self._write_clock()
+
+    def _write_clock(self):
+        """Only with the lock"""
+        host_time = time.monotonic_ns()
+        now, drift = self.clocks.result(host_time)
+        self._write(CLOCK_FORMAT.pack(CLOCK, round(drift * 1e9), host_time, now - self.epoch))
 
     # These are called by the threads of GNU Radio.
 

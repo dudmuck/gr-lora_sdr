@@ -258,6 +258,41 @@ class qa_station_bridge(gr_unittest.TestCase):
         bridge.flowgraph.stop()
         bridge.flowgraph.wait()
 
+    def test_008_path_of_something_else(self):
+        """An old socket is deleted, but never a file, such as station.conf by mistake"""
+        for path in self.path, self.path + ".new":
+            with open(path, "w") as file:
+                file.write("settings")
+            self.assertRaisesRegex(RuntimeError, "isn't a socket", sb.StationBridge, self.path, SimulatedLime())
+            with open(path) as file:
+                self.assertEqual(file.read(), "settings")
+            os.unlink(path)
+            os.mkdir(path)
+            self.assertRaisesRegex(RuntimeError, "isn't a socket", sb.StationBridge, self.path, SimulatedLime())
+            os.rmdir(path)
+
+    def test_009_frame_directly_after_the_start(self):
+        """lgw_start() fails if the first message after the answer isn't the clock. Here, a frame comes as soon as the lock is free."""
+        bridge, frames = self._bridge(SimulatedLime()), []
+        info = {"end_time": (0, 0.5), "crc": True, "crc_valid": True, "power": -20, "snr": 10, "center_freq": 903e6, "bw": 125000,
+                "channel": 1, "sf": 7, "cr": 1}
+
+        class Lock:
+            lock = threading.Lock()
+
+            def __enter__(self):
+                self.lock.acquire()
+
+            def __exit__(self, *_):
+                self.lock.release()
+                if bridge.station and bridge.epoch is not None and not frames:
+                    frames.append(info)
+                    bridge._on_frame(info, b"frame")
+        bridge.lock = Lock()
+        station = Station(self, self.path)
+        self.assertEqual(station.start(CHANNELS), (True, ""))
+        self.assertEqual([struct.unpack_from("=I", station.socket.recv(1024))[0] for _ in range(2)], [sb.CLOCK, sb.FRAME])
+
 
 if __name__ == "__main__":
     gr_unittest.run(qa_station_bridge)

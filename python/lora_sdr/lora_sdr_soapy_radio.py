@@ -13,7 +13,7 @@ from gnuradio import gr
 # From SoapySDR/Constants.h and Errors.h. SoapySDR is only imported when a radio is used.
 TX, RX = 0, 1
 END_BURST, HAS_TIME = 2, 4
-OVERFLOW, TIME_ERROR = -4, -6
+TIMEOUT, OVERFLOW, TIME_ERROR = -1, -4, -6
 SECOND = 10 ** 9
 
 
@@ -69,12 +69,13 @@ class _Source(gr.sync_block):
 
     def _read(self, timeout_us):
         """Get the next packet. The time of a read is the one of its first sample. The driver of the LimeSDR joins packets
-        when more than one is read, even if others are missing between them. Therefore only one at a time."""
+        when more than one is read, even if others are missing between them. Therefore only one at a time. Returns the number of
+        samples or an error."""
         result = self.device.readStream(self.stream, [self.packet], len(self.packet), timeoutUs=timeout_us)
         if result.ret == OVERFLOW:  # not from every driver
             self.next_time = None
         if result.ret <= 0:
-            return False
+            return result.ret
         if result.flags & HAS_TIME:
             lost = self.clock.samples(result.timeNs - self.next_time) if self.next_time is not None else None
             if lost != 0:
@@ -86,13 +87,19 @@ class _Source(gr.sync_block):
             self.next_time = result.timeNs + self.clock.duration(result.ret)
             self.clock.sample_time = result.timeNs
         self.rest = self.packet[:result.ret]
-        return True
+        return result.ret
 
     def work(self, input_items, output_items):
-        out, n = output_items[0], 0
+        out, n, last_try = output_items[0], 0, time.monotonic() + 0.4
         while n < len(out):
-            if not len(self.rest) and not self._read(0 if n >= self.block_size else 10000 if n else 100000):
-                break
+            if not len(self.rest):
+                result = self._read(0 if n >= self.block_size else 10000 if n else 100000)
+                # When this function returns 0, GNU Radio waits 250 ms before the next call. The buffer of the radio could run over
+                # again in this time, and so on. But the flowgraph can only stop after a return.
+                if result <= 0:
+                    if not n and result in (TIMEOUT, OVERFLOW) and time.monotonic() < last_try:
+                        continue
+                    break
             if self.new_time is not None:
                 value = pmt.make_tuple(pmt.from_uint64(self.new_time // SECOND), pmt.from_double(self.new_time % SECOND / SECOND))
                 self.add_item_tag(0, self.nitems_written(0) + n, pmt.intern("rx_time"), value)
