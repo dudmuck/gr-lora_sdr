@@ -88,6 +88,7 @@ namespace gr
                 }
             }
 
+            nitem_to_process = std::min(nitem_to_process, 2 * noutput_items);
             for (int i = 0; i < nitem_to_process / 2; i++)
             {
 

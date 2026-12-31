@@ -37,6 +37,8 @@ namespace gr
             pay_cnt = 0;
 
             set_tag_propagation_policy(TPP_DONT);
+            // The part of the payload in the first block is written at once
+            set_min_noutput_items(MAX_SF);
             message_port_register_out(pmt::mp("frame_info"));
 
 

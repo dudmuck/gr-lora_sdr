@@ -66,3 +66,4 @@ GR_ADD_TEST(qa_station_bridge ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modu
 GR_ADD_TEST(qa_multi_channel ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_multi_channel.py)
 GR_ADD_TEST(qa_frame_tx ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_frame_tx.py)
 GR_ADD_TEST(qa_tx_time ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_tx_time.py)
+GR_ADD_TEST(qa_frame_tags ${PYTHON_EXECUTABLE} ${CMAKE_BINARY_DIR}/test_modules/gnuradio/lora_sdr/qa_frame_tags.py)

@@ -11,6 +11,7 @@
 from gnuradio import gr
 from gnuradio.filter import firdes
 from gnuradio.fft import window
+import mmap
 import sys
 import signal
 from . import lora_sdr_python as lora_sdr
@@ -93,6 +94,14 @@ class lora_sdr_lora_rx(gr.hier_block2):
         self.lora_sdr_dewhitening_0 = lora_sdr.dewhitening()
         self.lora_sdr_deinterleaver_0 = lora_sdr.deinterleaver(soft_decoding)
         self.lora_sdr_crc_verif_0 = lora_sdr.crc_verif( self.print_payload, False)
+
+        # GNU Radio keeps a tag until one more buffer has been read after it. A frame has only some dozens of the small items
+        # between these blocks, so that would be the tags of thousands of frames. One page has room for the longest frame.
+        for block in (self.lora_sdr_fft_demod_0, self.lora_sdr_gray_mapping_0, self.lora_sdr_deinterleaver_0,
+                      self.lora_sdr_hamming_dec_0, self.lora_sdr_header_decoder_0, self.lora_sdr_dewhitening_0):
+            item_size = block.output_signature().sizeof_stream_item(0)
+            if item_size <= 2:  # the soft decisions of one symbol or codeword are much larger
+                block.set_max_output_buffer(mmap.ALLOCATIONGRANULARITY // item_size)
 
 
         ##################################################
